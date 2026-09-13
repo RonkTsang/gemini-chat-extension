@@ -5,6 +5,7 @@ import type { LibraryMediaData } from '@/utils/library/mediaParser'
 type SettingsOpenSource =
   | 'prompt-entrance'
   | 'popup'
+  | 'folders'
   | 'whats-new'
   | 'onboarding'
   | 'theme-floating-panel'
