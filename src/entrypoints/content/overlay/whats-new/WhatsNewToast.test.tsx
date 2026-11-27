@@ -68,6 +68,7 @@ describe('WhatsNewToast', () => {
       params: {
         anchor: ABOUT_SUPPORT_ANCHOR,
         animateSupportBorder: true,
+        supportSource: 'whats-new',
       },
     })
     expect(onClose).toHaveBeenCalledTimes(1)

@@ -13,6 +13,11 @@ import type { NavigationSection } from '../../config'
 import type { SettingViewComponent } from '../../types'
 import { ABOUT_SUPPORT_ANCHOR, emphasizeSupportBorder, SupportBorderTrace, SupportProjectIcon } from './support'
 import { EXTERNAL_LINKS, PRODUCT_NAME } from '@/common/config'
+import {
+  recordSupportAction,
+  type SupportActionSource,
+  type SupportActionType,
+} from '@/services/featureUsage'
 import { t } from '@/utils/i18n'
 import { isExtensionContextValid } from '@/utils/contextMonitor'
 import packageJson from '../../../../../package.json'
@@ -81,6 +86,23 @@ export const AboutView: SettingViewComponent<NavigationSection> = ({ route }) =>
   const buttonHoverBg = useColorModeValue('gray.200', 'whiteAlpha.200')
   const accentColor = useColorModeValue('blue.500', 'blue.400')
   const support = useColorModeValue(supportColors.light, supportColors.dark)
+
+  const supportSource: SupportActionSource =
+    route.params?.supportSource === 'whats-new' ? 'whats-new' : 'setting-panel'
+
+  const handleSupportActionClick = (action: SupportActionType) => {
+    void recordSupportAction(action, supportSource).catch((error) => {
+      console.error(`Failed to record ${action} support action:`, error)
+    })
+  }
+
+  const handleSupportActionAuxClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    action: SupportActionType,
+  ) => {
+    if (event.button !== 1) return
+    handleSupportActionClick(action)
+  }
 
   // Open external links in content script environment
   const openExternalLink = (url: string) => {
@@ -281,7 +303,13 @@ export const AboutView: SettingViewComponent<NavigationSection> = ({ route }) =>
                 _hover={{ bg: support.coffeeHover }}
                 fontWeight="semibold"
               >
-                <a href={EXTERNAL_LINKS.COFFEE} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={EXTERNAL_LINKS.COFFEE}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleSupportActionClick('coffee')}
+                  onAuxClick={(event) => handleSupportActionAuxClick(event, 'coffee')}
+                >
                   <Image src={koFiLogo} alt="" boxSize="18px" objectFit="contain" flexShrink={0} />
                   <Text>{t('aboutPage.donate.buyMeCoffee')}</Text>
                 </a>
@@ -293,7 +321,13 @@ export const AboutView: SettingViewComponent<NavigationSection> = ({ route }) =>
                 color={secondaryTextColor}
                 _hover={{ bg: 'transparent', textDecoration: 'underline' }}
               >
-                <a href={EXTERNAL_LINKS.REVIEW} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={EXTERNAL_LINKS.REVIEW}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleSupportActionClick('review')}
+                  onAuxClick={(event) => handleSupportActionAuxClick(event, 'review')}
+                >
                   <HiOutlineThumbUp size={18} aria-hidden="true" />
                   <Text>{t('aboutPage.feedback.leaveReview')}</Text>
                 </a>
