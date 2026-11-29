@@ -1,3 +1,10 @@
+## [0.16.1](https://github.com/RonkTsang/gemini-chat-extension/compare/v0.16.0...v0.16.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **feature-usage:** track support action clicks and entry sources ([d3c9d93](https://github.com/RonkTsang/gemini-chat-extension/commit/d3c9d9350581c399589bf487434196700720892d))
+
 # [0.16.0](https://github.com/RonkTsang/gemini-chat-extension/compare/v0.15.0...v0.16.0) (2026-11-25)
 
 

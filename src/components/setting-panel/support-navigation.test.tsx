@@ -4,11 +4,16 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { EXTERNAL_LINKS } from '@/common/config'
 import { system } from '@/components/ui/system'
-import { setActiveSection } from '@/stores/settingStore'
+import {
+  getSupportActionHistory,
+  supportActionsStorage,
+} from '@/services/featureUsage'
+import { navigateToView, setActiveSection } from '@/stores/settingStore'
 import { registerView } from './config'
 import { ContentArea } from './ContentArea'
 import { Sidebar } from './Sidebar'
 import { AboutView } from './views/about'
+import { ABOUT_SUPPORT_ANCHOR } from './views/about/support'
 
 vi.mock('@/components/icons', () => ({ ImagePromptIcon: () => null }))
 vi.mock('@/utils/i18n', () => ({ t: (key: string) => key }))
@@ -17,6 +22,7 @@ it('opens the support card with the appropriate emphasis for keyboard and pointe
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
   const container = document.createElement('div')
+  container.addEventListener('click', (event) => event.preventDefault())
   document.body.append(container)
   const root = createRoot(container)
 
@@ -90,6 +96,62 @@ it('opens the support card with the appropriate emphasis for keyboard and pointe
     expect(supportSection.hasAttribute('data-support-emphasis')).toBe(true)
     act(() => aboutButton.click())
     expect(supportSection.hasAttribute('data-support-emphasis')).toBe(false)
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('records Ko-fi and review clicks with the entry source from setting panel and whats new', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  await supportActionsStorage.setValue({})
+  const container = document.createElement('div')
+  container.addEventListener('click', (event) => event.preventDefault())
+  document.body.append(container)
+  const root = createRoot(container)
+
+  try {
+    registerView('about/index', AboutView)
+    setActiveSection('about')
+    await act(async () => {
+      root.render(
+        <ChakraProvider value={system}>
+          <Sidebar />
+          <ContentArea />
+        </ChakraProvider>,
+      )
+    })
+
+    const coffeeLink = container.querySelector<HTMLAnchorElement>(`a[href="${EXTERNAL_LINKS.COFFEE}"]`)!
+    const reviewLink = container.querySelector<HTMLAnchorElement>(`a[href="${EXTERNAL_LINKS.REVIEW}"]`)!
+
+    await act(async () => {
+      coffeeLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+
+    let history = await getSupportActionHistory()
+    expect(history.coffee?.count).toBe(1)
+    expect(history.coffee?.lastSource).toBe('setting-panel')
+    expect(history.review).toBeUndefined()
+
+    await act(async () => {
+      navigateToView('about', 'index', {
+        anchor: ABOUT_SUPPORT_ANCHOR,
+        animateSupportBorder: false,
+        supportSource: 'whats-new',
+      })
+    })
+
+    await act(async () => {
+      reviewLink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+
+    history = await getSupportActionHistory()
+    expect(history.coffee?.count).toBe(1)
+    expect(history.review?.count).toBe(1)
+    expect(history.review?.lastSource).toBe('whats-new')
   } finally {
     act(() => root.unmount())
     container.remove()
