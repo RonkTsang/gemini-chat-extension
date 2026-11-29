@@ -1,7 +1,7 @@
 import type { BrowserSyncRecreationRequest, FolderSyncRunResult } from '@/domain/folder/types'
 import { Button, Dialog, HStack, IconButton, Portal, Stack, Text } from '@chakra-ui/react'
 import { useEffect, useRef, useState } from 'react'
-import { LuInfo } from 'react-icons/lu'
+import { LuCircleHelp, LuInfo } from 'react-icons/lu'
 
 import { settingsToaster } from '../../toaster'
 import { EXTERNAL_LINKS } from '@/common/config'
@@ -10,6 +10,7 @@ import { Tooltip } from '@/components/ui/tooltip'
 import type { BrowserSyncStatusProjection } from '@/entrypoints/content/folders/client'
 import { t, tt } from '@/utils/i18n'
 import { formatStoragePercent, formatSyncOrganizationCounts } from './organization-label'
+import { formatStorageSize } from './StorageDetails'
 
 interface BrowserSyncSummaryProps {
   accountScopeId?: string
@@ -37,25 +38,30 @@ export function BrowserSyncSummary({
   accountScopeId, isPanelOpen, unavailable, syncState, measuring, measurementError, onRetry, onRecreateReplica, onResolveConflict, onDismissCapacity,
 }: BrowserSyncSummaryProps) {
   const [retryFeedback, setRetryFeedback] = useState<{ accountScopeId: string; pending: boolean }>()
+  const [capacityHelpOpen, setCapacityHelpOpen] = useState(false)
   const retryRequest = useRef<symbol | undefined>(undefined)
   const [recreation, setRecreation] = useState<BrowserSyncRecreationRequest & { accountScopeId: string; counts?: string }>()
   const panelOpen = useRef(isPanelOpen !== false)
   useEffect(() => {
     panelOpen.current = isPanelOpen !== false
-    if (isPanelOpen === false) { retryRequest.current = undefined; setRetryFeedback(undefined); setRecreation(undefined) }
+    if (isPanelOpen === false) { retryRequest.current = undefined; setRetryFeedback(undefined); setRecreation(undefined); setCapacityHelpOpen(false) }
   }, [isPanelOpen])
   useEffect(() => {
     setRecreation(undefined)
     setRetryFeedback(undefined)
+    setCapacityHelpOpen(false)
     return () => { retryRequest.current = undefined }
   }, [accountScopeId])
   const feedback = retryFeedback?.accountScopeId === accountScopeId ? retryFeedback : undefined
   const needsAttention = !unavailable && (syncState?.state === 'needs-attention' || (syncState?.state === 'conflict' && !!syncState.warning))
+  const treeTooLarge = syncState?.warning === 'folder-tree-too-large'
+  const quotaExceeded = syncState?.warning === 'quota-exceeded' || treeTooLarge
   const unsupportedVersion = syncState?.warning === 'unsupported-schema-version'
+  const canRetry = needsAttention && !quotaExceeded && !unsupportedVersion
   const canRecreate = !unavailable && !unsupportedVersion && syncState?.warning === 'missing-replica'
     && !!syncState.localRevision && !!syncState.baseSnapshotId && !syncState.conflict && !!onRecreateReplica
   const pending = !unavailable && syncState?.state === 'local-changes-pending'
-  const remaining = availableSyncPercent(syncState)
+  const remaining = quotaExceeded ? undefined : availableSyncPercent(syncState)
   const remainingPercent = remaining === undefined ? undefined : formatStoragePercent(remaining)
   const remainingTranslation = remainingPercent === undefined ? undefined : t('folders_sync_remaining', remainingPercent)
   const remainingLabel = remaining === undefined
@@ -63,13 +69,24 @@ export function BrowserSyncSummary({
     : remainingTranslation === 'folders_sync_remaining'
       ? `${remainingPercent} available`
       : remainingTranslation
-  const remainingColor = measurementError || remaining === undefined ? 'gemOnSurfaceVariant'
+  const capacityLabel = quotaExceeded ? tt('folders_sync_space_full', 'Sync space full')
+    : measurementError ? tt('folders_sync_remaining_failed', 'Available space could not be checked.')
+    : remainingLabel
+  const capacityColor = quotaExceeded ? 'fg.error'
+    : measurementError || remaining === undefined ? 'gemOnSurfaceVariant'
     : remaining <= 10 ? 'fg.error' : remaining <= 40 ? 'fg.warning' : 'fg.success'
   const remainingHelpTranslation = remainingPercent === undefined ? undefined : t('folders_sync_remaining_help', remainingPercent)
   const remainingHelp = remainingHelpTranslation === 'folders_sync_remaining_help'
     ? `${remainingPercent} of your Folder sync space is still available.`
     : remainingHelpTranslation ?? ''
   const canExplainCapacity = remaining !== undefined && !measurementError && isPanelOpen !== false
+  let windowLabel: string | undefined
+  if (!quotaExceeded && syncState?.capacityLimited && syncState.windowBytes !== undefined && syncState.usageBudgetBytes !== undefined) {
+    const used = formatStorageSize(syncState.windowBytes)
+    const budget = formatStorageSize(syncState.usageBudgetBytes)
+    const label = t('folders_sync_window_usage', [used, budget])
+    windowLabel = label === 'folders_sync_window_usage' ? `Only recent chats sync · ${used} / ${budget}` : label
+  }
   const organizationCounts = syncState ? formatSyncOrganizationCounts(syncState) : undefined
   const guideUrl: string = EXTERNAL_LINKS.FOLDER_SYNC_GUIDE
 
@@ -104,7 +121,11 @@ export function BrowserSyncSummary({
 
   const warningMessage = unsupportedVersion
     ? tt('folders_sync_upgrade_required', 'Update Gemini Power Kit to read this synced Folder version. Your data is preserved.')
-    : syncState?.warning === 'quota-exceeded'
+    : treeTooLarge
+    ? syncState?.baseSnapshotId
+      ? tt('folders_sync_window_tree_full', 'The folder structure does not fit in sync storage. The last synced version was kept.')
+      : tt('folders_sync_window_tree_unpublished', 'The folder structure does not fit in sync storage. Your changes are saved on this device.')
+    : quotaExceeded
     ? tt('folders_sync_quota_exceeded', 'New changes are safely saved on this device, but are not yet synced to your other devices.')
     : syncState?.warning === 'missing-replica'
       ? tt('folders_sync_missing_replica', 'The synced version is missing. Your changes remain saved on this device. Retry to check again, or recreate the synced version from this device.')
@@ -139,7 +160,18 @@ export function BrowserSyncSummary({
             </IconButton>
           </ToggleTip>
         </HStack>
-        {!unavailable ? (
+        {!unavailable && windowLabel ? (
+          <HStack gap={1}>
+            <Text role="status" aria-live="polite" fontSize="xs" color="fg.warning" fontVariantNumeric="tabular-nums">{windowLabel}</Text>
+            <Tooltip content={tt('folders_sync_window_help', 'Browser Sync keeps all folders and prioritizes up to 10 recently added or moved chats per folder. Remaining space goes to more recent chats. Older chats stay on this device. New devices only receive chats in the current sync window.')}
+              showArrow open={capacityHelpOpen} onOpenChange={({ open }) => setCapacityHelpOpen(open)} closeOnClick={false}
+              contentProps={{ maxWidth: '320px', fontSize: 'xs', lineHeight: 'tall' }}>
+              <IconButton aria-label={windowLabel} onClick={() => setCapacityHelpOpen(true)} size="2xs" variant="ghost" color="gemOnSurfaceVariant" flexShrink={0}>
+                <LuCircleHelp aria-hidden="true" />
+              </IconButton>
+            </Tooltip>
+          </HStack>
+        ) : !unavailable ? (
           <Tooltip
             content={remainingHelp}
             disabled={!canExplainCapacity}
@@ -149,13 +181,13 @@ export function BrowserSyncSummary({
             contentProps={{ maxWidth: '280px', fontSize: 'xs', lineHeight: 'tall' }}
           >
             <Text
-              fontSize="xs" color={remainingColor} fontVariantNumeric="tabular-nums"
-              role="status" aria-live="polite" aria-busy={measuring}
+              fontSize="xs" color={capacityColor} fontVariantNumeric="tabular-nums"
+              role="status" aria-live="polite" aria-busy={measuring && !quotaExceeded}
               tabIndex={canExplainCapacity ? 0 : undefined}
               cursor="default"
               _focusVisible={{ outline: '2px solid', outlineColor: 'gemPrimary', outlineOffset: '2px' }}
             >
-              {measurementError ? tt('folders_sync_remaining_failed', 'Available space could not be checked.') : remainingLabel}
+              {capacityLabel}
             </Text>
           </Tooltip>
         ) : null}
@@ -169,7 +201,7 @@ export function BrowserSyncSummary({
                   : pending ? tt('folders_sync_pending', 'Saved on this device. Browser Sync will write it when available.')
                     : tt('folders_sync_status_checking', 'Checking sync status…')}
           </Text>
-          {needsAttention && !unsupportedVersion ? <Button size="xs" variant="ghost" flexShrink={0} loading={feedback?.pending} disabled={feedback?.pending} onClick={() => void retry()}>{tt('folders_sync_retry', 'Retry')}</Button> : null}
+          {canRetry ? <Button size="xs" variant="ghost" flexShrink={0} loading={feedback?.pending} disabled={feedback?.pending} onClick={() => void retry()}>{tt('folders_sync_retry', 'Retry')}</Button> : null}
         </HStack>
       ) : null}
       {canRecreate ? <Button size="xs" variant="outline" alignSelf="start" disabled={feedback?.pending} onClick={() => {

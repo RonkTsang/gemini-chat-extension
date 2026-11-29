@@ -9,6 +9,8 @@ This project builds separate Chrome and Firefox extension variants with WXT. Kee
 
 ## Request Interception
 
+- Folder chat activity observes existing-chat `StreamGenerate` sends through both the shared Fetch interceptor and the XHR observer on Chrome and Firefox. It reads the outgoing conversation ID and promotes the chat without waiting for or cloning its response. Fetch `Request` bodies are read from a clone, leaving the original body available to Gemini.
+
 - Folder New Chat uses the same MAIN-world `StreamGenerate` XHR observer on Chrome and Firefox, started by the shared `library.content.ts` bootstrap. It claims an explicitly armed page-local intent, reads incremental response metadata, and sends only request identity, conversation ID, and title to the content script. The reusable wire parsers live in `src/utils/streamGenerate.ts`; Folder ownership and persistence stay in the content/background data flow.
 
 - Chrome and Firefox use `src/entrypoints/library.content.ts` with `world: 'MAIN'` and `runAt: 'document_start'` to capture new Library GraphQL Fetch responses through the same monitor. Firefox's minimum version is 140, which supports MAIN-world content scripts.

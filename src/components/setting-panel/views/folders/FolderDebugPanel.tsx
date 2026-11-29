@@ -21,6 +21,7 @@ const scenarios = [
   { id: 'sync-red', label: 'Browser Sync · 5% available (red)' },
   { id: 'sync-pending', label: 'Browser Sync · Local changes pending' },
   { id: 'sync-quota', label: 'Browser Sync · Capacity exceeded' },
+  { id: 'sync-window', label: 'Browser Sync · Recent chats window' },
   { id: 'sync-conflict', label: 'Browser Sync · Choose a version' },
   { id: 'sync-failed', label: 'Browser Sync · Write failed' },
   { id: 'sync-missing', label: 'Browser Sync · Synced version missing' },
@@ -68,7 +69,7 @@ export default function FolderDebugPanel({ accountScopeId, folderCount, chatCoun
       : scenario === 'recovery-failed' ? 'snapshot-failed' : undefined,
     automaticSnapshotFailed: ['recovery-budget', 'recovery-too-large', 'recovery-failed'].includes(scenario),
   }
-  const used = scenario === 'sync-green' ? 250 : scenario === 'sync-red' ? 950 : scenario === 'sync-quota' ? 1000 : 750
+  const used = scenario === 'sync-green' ? 250 : scenario === 'sync-red' ? 950 : scenario === 'sync-quota' ? 995 : 750
   const syncStatus: BrowserSyncStatusProjection = {
     mode: 'browser-sync',
     conflict: scenario === 'sync-conflict' ? { snapshotId: 'preview-remote', localRevision: 'preview-local' } : undefined,
@@ -80,6 +81,7 @@ export default function FolderDebugPanel({ accountScopeId, folderCount, chatCoun
     baseSnapshotId: 'preview-base',
     currentUsageBytes: used,
     usageBudgetBytes: 1000,
+    ...(scenario === 'sync-window' ? { capacityLimited: true, windowBytes: 986, usageBudgetBytes: 1024 } : {}),
     currentTotalBytes: used,
     quotaBytes: 2000,
     folderCount: folderCount ?? 10,

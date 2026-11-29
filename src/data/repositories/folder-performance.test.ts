@@ -328,7 +328,7 @@ describe('Folder indexed access budgets (native IDB observation)', () => {
     const repo = repository()
     const [target, unaffected] = data.folders
     const pinned = await db.folder_memberships.get(data.memberships[0].id)
-    await db.folder_memberships.update(pinned!.id, { pinnedOrderKey: '1'.padStart(32, '0'), displayOrderKey: `0${'1'.padStart(32, '0')}` })
+    await db.folder_memberships.update(pinned!.id, { pinnedOrderKey: '1'.padStart(32, '0'), displayOrderKey: `00${'1'.padStart(32, '0')}` })
     const before = await db.folder_memberships.where('[accountScopeId+folderId]').equals([scopeA, unaffected.id]).toArray()
     native = observeFolderIndexedDB()
     await repo.setMembershipPinned(scopeA, target.id, 'chat-1', true)
@@ -376,7 +376,7 @@ describe('Folder indexed access budgets (native IDB observation)', () => {
     db.close(); await db.open()
     expect((await new FolderQueryService().getSyncStatus(scopeA)).chatCount).toBe(7)
     expect(await db.folder_memberships.toArray()).toEqual(expect.arrayContaining(incoming.memberships.map((row) => expect.objectContaining({
-      id: row.id, displayOrderKey: row.pinnedOrderKey ? `0${row.pinnedOrderKey}` : `1${row.orderKey}`,
+      id: row.id, displayOrderKey: membershipDisplayOrderKey(row),
     }))))
   })
 

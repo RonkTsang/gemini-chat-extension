@@ -39,10 +39,13 @@ describe('folder domain contracts', () => {
     expect(validateAndProjectFolderTree([folder('a', 'b'), folder('b', 'a')])).toMatchObject({ ok: false, reason: 'cycle' })
   })
 
-  it('uses one core schema and rejects row-level account ownership or embedded settings', () => {
-    expect(folderSyncDataSchema).toBe(folderOrganizationDataSchema)
+  it('validates portable sync and backups without exposing local-only state to sync', () => {
     const data = toFolderOrganizationData({ accountScopeId: scope, folders: [folder('a')], memberships: [], chatReferences: [] })
     const payload = { schemaVersion: 1, accountScopeId: scope, exportedAt: '2026-01-01T00:00:00.000Z', data }
+    const localTail = { ...data, memberships: [{ id: 'a:chat', folderId: 'a', chatId: 'chat', orderKey: 'U'.repeat(32),
+      createdAt: payload.exportedAt, updatedAt: payload.exportedAt, localOnly: true }] }
+    expect(folderOrganizationDataSchema.safeParse(localTail).success).toBe(true)
+    expect(folderSyncDataSchema.safeParse(localTail).success).toBe(false)
     expect(folderExportPayloadSchema.safeParse(payload).success).toBe(true)
     expect(folderExportPayloadSchema.safeParse({ ...payload, settings: { enabled: true, hideOrganizedChats: false } }).success).toBe(false)
     expect(folderExportPayloadSchema.safeParse({ ...payload, data: { ...data, folders: [folder('a')] } }).success).toBe(false)

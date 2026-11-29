@@ -341,11 +341,17 @@ describe('Folders Settings storage measurements', () => {
     await choose('sync-pending')
     expect(host.textContent).toContain('Saved on this device. Browser Sync will write it when available.')
     await choose('sync-quota')
+    expect(host.textContent).toContain('Sync space full')
+    expect(button('Retry')).toBeUndefined()
+    await choose('sync-window')
+    expect(host.textContent).toContain('Only recent chats sync · 986 B / 1 KiB')
+    expect(host.textContent).not.toContain('Sync space full')
+    expect(button('Retry')).toBeUndefined()
+    await choose('sync-failed')
+    expect(host.textContent).toContain('Sync needs attention.')
     await act(async () => button('Retry').click())
     expect(runtime.toastCreate).toHaveBeenCalledWith({ type: 'info', closable: true, title: 'Sync attempt completed. Your browser accepted this version.' })
     expect(runtime.syncNow).not.toHaveBeenCalled()
-    await choose('sync-failed')
-    expect(host.textContent).toContain('Sync needs attention.')
     expect(host.textContent).not.toContain('Sync attempt completed. Your browser accepted this version.')
     await choose('sync-upgrade')
     expect(host.textContent).toContain('Update Gemini Power Kit to read this synced Folder version.')
@@ -531,6 +537,7 @@ describe('Folders Settings storage measurements', () => {
 
   it('shows cloud sync and remaining space without duplicate statistics or a routine sync button', async () => {
     runtime.snapshot.syncState.state = 'accepted-by-browser-storage'
+    runtime.snapshot.syncState.warning = ''
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
     const summary = host.querySelector('[data-control="browser-sync-summary"]')!
     expect(summary.textContent).toContain('Cloud sync via your browser')
@@ -544,6 +551,8 @@ describe('Folders Settings storage measurements', () => {
   })
 
   it('limits available space by the shared extension quota and clamps a full storage area to zero', async () => {
+    runtime.snapshot.syncState.state = 'accepted-by-browser-storage'
+    runtime.snapshot.syncState.warning = ''
     runtime.snapshot.syncState.currentTotalBytes = 1900
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
     const summary = host.querySelector('[data-control="browser-sync-summary"]')!
@@ -559,6 +568,8 @@ describe('Folders Settings storage measurements', () => {
     { used: 899, percent: '10.1%', color: 'fg.warning' },
     { used: 900, percent: '10%', color: 'fg.error' },
   ])('uses $color for $percent remaining capacity', async ({ used, percent, color }) => {
+    runtime.snapshot.syncState.state = 'accepted-by-browser-storage'
+    runtime.snapshot.syncState.warning = ''
     runtime.snapshot.syncState.currentUsageBytes = used
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
     const summary = host.querySelector('[data-control="browser-sync-summary"]')!
@@ -594,17 +605,21 @@ describe('Folders Settings storage measurements', () => {
     expect(runtime.updateSettings).toHaveBeenCalledExactlyOnceWith({ hideOrganizedChats: false })
   })
 
-  it('shows capacity and allows retry for a manually identified account', async () => {
+  it('shows full sync space without a manual retry when the pending write exceeds capacity', async () => {
     runtime.snapshot.identity.identity.source = 'manual-confirmed'
+    runtime.snapshot.syncState.currentUsageBytes = 995
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
     expect(host.textContent).toContain('Saved on this browser')
     expect(host.textContent).not.toContain('does not enable Recents hiding or Drive sync')
     const summary = host.querySelector('[data-control="browser-sync-summary"]')!
-    expect(summary.textContent).toContain('87.7% available')
+    expect(summary.querySelector('[data-color="fg.error"]')?.textContent).toBe('Sync space full')
+    expect(summary.textContent).not.toContain('0.5% available')
     expect(summary.textContent).toContain('New changes are safely saved on this device')
-    const retry = Array.from(summary.querySelectorAll('button')).find((button) => button.textContent === 'Retry')!
-    await act(async () => retry.click())
-    expect(runtime.syncNow).toHaveBeenCalledTimes(1)
+    expect(summary.textContent).not.toContain('Retry')
+    runtime.snapshot.syncState.state = 'accepted-by-browser-storage'
+    runtime.snapshot.syncState.warning = ''
+    await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
+    expect(summary.textContent).toContain('0.5% available')
   })
 
   it('shows pending changes and capacity notices for a manually identified account', async () => {
@@ -656,6 +671,7 @@ describe('Folders Settings storage measurements', () => {
   })
 
   it('toasts retry results without changing the summary or claiming completed cloud delivery', async () => {
+    runtime.snapshot.syncState.warning = 'write-failed'
     let finish!: () => void
     runtime.syncNow.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ outcome: 'accepted-by-browser-storage' }) }))
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
@@ -694,6 +710,7 @@ describe('Folders Settings storage measurements', () => {
   })
 
   it.each(['failed', 'conflict', 'busy', 'deferred'])('reports the completed %s retry outcome', async (outcome) => {
+    runtime.snapshot.syncState.warning = 'write-failed'
     runtime.syncNow.mockResolvedValueOnce({ outcome })
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))
     const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Retry')!
@@ -851,6 +868,7 @@ describe('Folders Settings storage measurements', () => {
   })
 
   it('keeps capacity measurement errors local without clearing other feedback', async () => {
+    runtime.snapshot.syncState.warning = 'write-failed'
     let fail!: (error: Error) => void
     runtime.measure.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
     await act(async () => root.render(<FoldersSettingsView {...props} isPanelOpen />))

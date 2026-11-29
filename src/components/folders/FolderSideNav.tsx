@@ -417,6 +417,8 @@ export function FolderSideNav() {
             const isCollapsed = collapsePreviews[folder.id]?.collapsed ?? collapsed.has(folder.id)
             const memberships = [...(membershipsByFolder.get(folder.id) ?? [])].sort(compareMembershipOrder)
             const chatMembershipById = new Map(memberships.map((row) => [row.chatId, row]))
+            const firstLocal = memberships.findIndex((row) => row.localOnly)
+            const showSyncGroups = state.syncState?.capacityLimited || firstLocal >= 0
             const FolderIcon = getFolderIcon(folder.iconKey)
             return (
               <Box key={folder.id} data-gpk-folder-block>
@@ -549,12 +551,18 @@ export function FolderSideNav() {
 
                 <CollapsibleContent expanded={!isCollapsed}>
                   <VStack align="stretch" gap={0}>
-                    {memberships.map((membership) => {
+                    {memberships.map((membership, index) => {
                       const isActive = membership.chatId === currentChatId
                       const chatTitle = chatById.get(membership.chatId)?.cachedTitle
                         || tt('folders_untitled_chat', 'Untitled chat')
                       return (
                         <Box key={membership.id}>
+                          {showSyncGroups && (index === 0 || index === firstLocal) ? (
+                            <Text fontSize="xs" color="var(--lumi-sys-color--on-surface-variant, #777)" pl="39px" py={1}>
+                              {membership.localOnly ? tt('folders_sync_local_chats', 'On this device only')
+                                : tt('folders_sync_recent_chats', 'Recently synced chats')}
+                            </Text>
+                          ) : null}
                           {dropTarget?.kind === 'membership'
                             && dropTarget.folderId === folder.id
                             && dropTarget.membershipId === membership.id
@@ -628,6 +636,7 @@ export function FolderSideNav() {
                                 draggedItem?.kind !== 'membership'
                                 || draggedItem.folderId !== folder.id
                                 || draggedItem.chatId === membership.chatId
+                                || Boolean(chatMembershipById.get(draggedItem.chatId)?.localOnly) !== Boolean(membership.localOnly)
                                 || Boolean(chatMembershipById.get(draggedItem.chatId)?.pinnedOrderKey) !== Boolean(membership.pinnedOrderKey)
                               ) {
                                 return
@@ -647,6 +656,7 @@ export function FolderSideNav() {
                                 draggedItem?.kind === 'membership'
                                 && draggedItem.folderId === folder.id
                                 && draggedItem.chatId !== membership.chatId
+                                && Boolean(chatMembershipById.get(draggedItem.chatId)?.localOnly) === Boolean(membership.localOnly)
                                 && Boolean(chatMembershipById.get(draggedItem.chatId)?.pinnedOrderKey) === Boolean(membership.pinnedOrderKey)
                               ) {
                                 event.preventDefault()

@@ -21,10 +21,10 @@ describe('fixed account snapshot transport', () => {
 
   it('protects an unsupported manifest before decoding chunks or starting a publication', async () => {
     const key = browserSyncManifestKey(scopeA)
-    storage.values.set(key, { schemaVersion: 5, accountScopeId: scopeA, futureFormat: 'opaque' })
+    storage.values.set(key, { schemaVersion: 6, accountScopeId: scopeA, futureFormat: 'opaque' })
     storage.values.set(browserSyncChunkKey(scopeA, 0), { opaque: 'future payload' })
     const before = [...storage.values]
-    expect(await provider().read(scopeA)).toEqual({ status: 'unsupported-schema-version', schemaVersion: 5 })
+    expect(await provider().read(scopeA)).toEqual({ status: 'unsupported-schema-version', schemaVersion: 6 })
     const marker = vi.fn(writing)
     const pending = await publication('pending')
     pending.state = 'writing'
@@ -36,8 +36,9 @@ describe('fixed account snapshot transport', () => {
   it('protects a future manifest that arrives during publication preflight', async () => {
     const pending = await publication('pending')
     const key = browserSyncManifestKey(scopeA)
+    let reads = 0
     vi.spyOn(browser.storage.sync, 'get').mockImplementation(async (keys) => {
-      if (keys === key) storage.values.set(key, { accountScopeId: scopeA, schemaVersion: 5 })
+      if (++reads === 2) storage.values.set(key, { accountScopeId: scopeA, schemaVersion: 6 })
       return keys === null ? Object.fromEntries(storage.values)
         : Object.fromEntries((Array.isArray(keys) ? keys : [keys]).map((entry) => [entry, storage.values.get(entry as string)]))
     })
@@ -50,9 +51,9 @@ describe('fixed account snapshot transport', () => {
   it('rechecks unknown formats after persisting the writing marker, before destructive storage writes', async () => {
     const key = browserSyncManifestKey(scopeA)
     await expect(provider().publish(await publication('pending'), async () => {
-      storage.values.set(key, { accountScopeId: scopeA, schemaVersion: 5 })
+      storage.values.set(key, { accountScopeId: scopeA, schemaVersion: 6 })
     })).rejects.toBeInstanceOf(BrowserSyncUnsupportedVersionError)
-    expect(storage.values.get(key)).toEqual({ accountScopeId: scopeA, schemaVersion: 5 })
+    expect(storage.values.get(key)).toEqual({ accountScopeId: scopeA, schemaVersion: 6 })
     expect(storage.values.size).toBe(1)
   })
 
@@ -88,7 +89,8 @@ describe('fixed account snapshot transport', () => {
   })
 
   it('isolates settings and cleanup across accounts and shrinks fixed keys without generation history', async () => {
-    const large = emptyData.folders.concat(Array.from({ length: 220 }, (_, i) => data(`Folder ${i} ${crypto.randomUUID()}`, `id-${i}`).folders[0]))
+    storage.perItemBytes = 1_000
+    const large = Array.from({ length: 40 }, (_, i) => data(`Folder ${i} ${crypto.randomUUID()}`, `id-${i}`).folders[0])
     await provider().publish(await publication('large', { ...emptyData, folders: large }), writing)
     await provider().publish(await publication('foreign', data('Foreign', 'foreign'), scopeB), writing)
     const foreign = [...storage.values].filter(([key]) => folderSyncKeyScope(key) === scopeB)
@@ -138,9 +140,10 @@ describe('fixed account snapshot transport', () => {
 })
 
 it('classifies an oversized valid compressed snapshot as Folder quota before creating chunks or writing keys', async () => {
-  const folders = Array.from({ length: 3000 }, (_, index) => data(crypto.randomUUID(), `random-${index}`).folders[0])
+  const folders = Array.from({ length: 220 }, (_, index) => data(crypto.randomUUID(), `random-${index}`).folders[0])
   const next = await publication('too-large', { ...emptyData, folders })
-  expect(next.payload.length).toBeGreaterThan(70 * 1024)
+  expect(next.payload.length).toBeGreaterThan(5 * 1024)
+  expect(next.payload.length).toBeLessThan(70 * 1024)
   const marker = vi.fn(writing)
   await expect(provider().publish(next, marker)).rejects.toMatchObject({ code: 'folder-budget-exceeded' })
   expect(marker).not.toHaveBeenCalled()
@@ -168,14 +171,15 @@ it('reads did-less v4 snapshots and validates any present chunk or manifest auth
 })
 
 it('writes a coherent author on every item and includes its overhead in chunk sizing and usage', async () => {
+  storage.perItemBytes = 1_000
   const did = 'd'.repeat(128)
   const transport = new BrowserSyncFolderProvider({ getDeviceId: async () => did })
-  const folders = Array.from({ length: 220 }, (_, index) => data(crypto.randomUUID(), `id-${index}`).folders[0])
+  const folders = Array.from({ length: 40 }, (_, index) => data(crypto.randomUUID(), `id-${index}`).folders[0])
   const result = await transport.publish(await publication('tagged', { ...emptyData, folders }), writing)
   expect(storage.values.size).toBeGreaterThan(2)
   for (const [key, value] of storage.values) {
     expect(value).toMatchObject({ did })
-    expect(storageItemBytes(key, value)).toBeLessThanOrEqual(7000)
+    expect(storageItemBytes(key, value)).toBeLessThanOrEqual(storage.perItemBytes)
   }
   expect(result.projectedFolderBytes).toBe(calculateBrowserSyncUsage(Object.fromEntries(storage.values)).folderBytes)
   storage.values.set(browserSyncChunkKey(scopeA, 0), { ...(storage.values.get(browserSyncChunkKey(scopeA, 0)) as object), did: 'foreign' })

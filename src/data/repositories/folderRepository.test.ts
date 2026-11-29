@@ -348,11 +348,11 @@ describe('retained local organization regressions', () => {
     const snapshot = await repository.createSnapshot(scopeA, 'manual')
     await repository.setMembershipPinned(scopeA, folder.id, 'chat', false).then((result) => result.data)
     await repository.restoreSnapshot(scopeA, snapshot.id).then((result) => result.data)
-    expect((await repository.listMemberships(scopeA))[0]).toEqual(pinned)
+    expect((await repository.listMemberships(scopeA))[0]).toMatchObject({ pinnedOrderKey: pinned.pinnedOrderKey, orderKey: pinned.orderKey })
     await repository.setMembershipPinned(scopeA, folder.id, 'chat', false).then((result) => result.data)
     await repository.importAccountData(scopeA, backup).then((result) => result.data)
-    expect((await repository.listMemberships(scopeA))[0]).toEqual(pinned)
-    const { accountScopeId: _, displayOrderKey: _display, ...unpinned } = membership
+    expect((await repository.listMemberships(scopeA))[0]).toMatchObject({ pinnedOrderKey: pinned.pinnedOrderKey, orderKey: pinned.orderKey })
+    const [unpinned] = toFolderSyncData({ accountScopeId: scopeA, folders: [], memberships: [membership], chatReferences: [] }).memberships
     await repository.importAccountData(scopeA, { ...backup, data: { ...backup.data, memberships: [unpinned] } }).then((result) => result.data)
     expect((await repository.listMemberships(scopeA))[0].pinnedOrderKey).toBeUndefined()
   })
@@ -363,7 +363,7 @@ describe('retained local organization regressions', () => {
     const rows = []
     for (const chatId of ['a', 'b', 'c']) rows.push(await repository.upsertMembership(scopeA, { folderId: folder.id, chatId }).then((result) => result.data))
     await repository.setMembershipPinned(scopeA, folder.id, 'a', true).then((result) => result.data)
-    await db.folder_memberships.update(rows[0].id, { pinnedOrderKey: '1'.padStart(32, '0'), displayOrderKey: `0${'1'.padStart(32, '0')}` })
+    await db.folder_memberships.update(rows[0].id, { pinnedOrderKey: '1'.padStart(32, '0'), displayOrderKey: `00${'1'.padStart(32, '0')}` })
     await repository.setMembershipPinned(scopeA, folder.id, 'b', true).then((result) => result.data)
     const updated = await repository.listMemberships(scopeA)
     for (const row of rows) expect(updated.find((item) => item.id === row.id)?.orderKey).toBe(row.orderKey)

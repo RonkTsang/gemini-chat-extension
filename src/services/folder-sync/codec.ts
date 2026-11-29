@@ -1,9 +1,10 @@
 import { parseFolderSyncData } from '@/domain/folder/schemas'
-import type { BrowserSyncManifest, FolderAccountData } from '@/domain/folder/types'
+import type { BrowserSyncManifest, FolderAccountData, FolderSyncData } from '@/domain/folder/types'
 import {
   decodeGzipBase64,
   fromFolderOrganizationData as fromFolderSyncData,
   sha256Hex,
+  toFolderOrganizationData,
 } from '@/services/folder-data/codec'
 
 export {
@@ -12,8 +13,12 @@ export {
   fromFolderOrganizationData as fromFolderSyncData,
   sha256Hex,
   stableStringify,
-  toFolderOrganizationData as toFolderSyncData,
 } from '@/services/folder-data/codec'
+
+export function toFolderSyncData(data: FolderAccountData): FolderSyncData {
+  const organization = toFolderOrganizationData(data)
+  return { ...organization, memberships: organization.memberships.map(({ localOnly, ...row }) => row) }
+}
 
 /** Validate the compressed bytes before decoding and assigning account ownership. */
 export async function decodeAndVerifySyncData(manifest: BrowserSyncManifest, payload: string): Promise<FolderAccountData> {

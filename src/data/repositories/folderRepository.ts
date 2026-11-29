@@ -23,6 +23,7 @@ import { compareAscii, keyBetween } from '@/domain/folder/order-key'
 import { compareMembershipOrder } from '@/domain/folder/membership-order'
 import { parseFolderAccountData, parseFolderExportPayload, folderSyncSettingsSchema, folderSettingsPatchSchema, parseFolderSyncData, parseFolderOrganizationData } from '@/domain/folder/schemas'
 import {
+  BROWSER_SYNC_SCHEMA_VERSION,
   BROWSER_SYNC_CAPACITY_NOTICE_THRESHOLD_PERCENT,
   ROOT_FOLDER_ID,
   type BrowserSyncUsage,
@@ -47,6 +48,8 @@ import {
   type FolderSyncStateRow,
 } from '@/domain/folder/types'
 import { fromFolderSyncData, stableStringify, toFolderSyncData } from '@/services/folder-sync/codec'
+import { applyWindow, diffWindowRows } from '@/services/folder-sync/window'
+import type { BrowserSyncDraft } from '@/services/folder-sync/providers/browser-sync'
 import { decodeGzipBase64, encodeGzipBase64, fromFolderOrganizationData, sha256Hex, toFolderOrganizationData } from '@/services/folder-data/codec'
 import { logDevError, logDevEvent } from '@/utils/devLogger'
 
@@ -60,6 +63,7 @@ import { classifyRecoveryFailure, FolderRecoveryError, newestSnapshots, SNAPSHOT
 const INCOMPLETE_REPLICA_WARNING_GRACE_MS = 60_000
 
 type BrowserSyncView = Pick<FolderBrowserSyncCapture, 'state' | 'settings' | 'publication' | 'hasConflict'>
+type PrepareBrowserSyncPublication = (draft: BrowserSyncDraft, data: FolderAccountData) => Promise<FolderSyncPublicationRow>
 const browserSyncViewTables = [db.folder_settings, db.folder_sync_states, db.folder_sync_publications, db.folder_sync_conflicts]
 
 /** Compare only fields that can change a Sync decision, not usage or retry timestamps. */
@@ -150,18 +154,18 @@ export interface FolderRepository {
   getSyncState(accountScopeId: string): Promise<FolderSyncStateRow | undefined>
   listBrowserSyncWakeScopes(): Promise<string[]>
   hasPendingChanges(accountScopeId: string): Promise<boolean>
-  applyBrowserSyncSnapshot(accountScopeId: string, payload: FolderAccountData, manifest: BrowserSyncManifest, expectedRevision: string, resolving?: boolean, captured?: FolderBrowserSyncCapture): Promise<boolean>
+  applyBrowserSyncSnapshot(accountScopeId: string, payload: FolderAccountData, manifest: BrowserSyncManifest, expectedRevision: string, resolving?: boolean, captured?: FolderBrowserSyncCapture, snapshotBytes?: number): Promise<boolean>
   recordBrowserSyncConflict(accountScopeId: string, payload: FolderAccountData, manifest: BrowserSyncManifest, expectedRevision: string, captured?: FolderBrowserSyncCapture): Promise<boolean>
   getBrowserSyncConflict(accountScopeId: string): Promise<FolderSyncConflictRow | undefined>
   selectLocalConflictVersion(accountScopeId: string, expectedRevision: string, snapshotId: string, captured?: FolderBrowserSyncCapture): Promise<boolean>
   recordBrowserSyncHealthy(accountScopeId: string, snapshotId: string, expectedRevision: string, captured?: FolderBrowserSyncCapture): Promise<boolean>
   recordBrowserSyncFailure(accountScopeId: string, errorCode: string, warning?: FolderSyncStateRow['browserSyncWarning'], projectedUsage?: BrowserSyncUsage): Promise<string | undefined>
   recordBrowserSyncUsage(accountScopeId: string, usage: BrowserSyncUsage): Promise<void>
-  getOrCreateBrowserSyncPublication(accountScopeId: string, captured?: FolderBrowserSyncCapture): Promise<FolderSyncPublicationRow>
+  getOrCreateBrowserSyncPublication(accountScopeId: string, captured?: FolderBrowserSyncCapture, prepare?: PrepareBrowserSyncPublication): Promise<FolderSyncPublicationRow>
   getBrowserSyncPublication(accountScopeId: string): Promise<FolderSyncPublicationRow | undefined>
   prepareBrowserSyncRecreation(accountScopeId: string, request: BrowserSyncRecreationRequest): Promise<boolean>
   markBrowserSyncPublicationWriting(accountScopeId: string, snapshotId: string): Promise<void>
-  markBrowserSyncPublicationAccepted(accountScopeId: string, snapshotId: string, usage: BrowserSyncUsage): Promise<void>
+  markBrowserSyncPublicationAccepted(accountScopeId: string, snapshotId: string, usage: BrowserSyncUsage, snapshotBytes?: number): Promise<void>
   dismissBrowserSyncCapacityNotice(accountScopeId: string, displayedUsagePercent: number): Promise<boolean>
   acquireCoordinatorLease(accountScopeId: string, ownerId: string, ttlMs?: number): Promise<FolderCoordinatorLeaseRow>
   releaseCoordinatorLease(accountScopeId: string, ownerId: string): Promise<void>
@@ -244,25 +248,28 @@ export class FolderRepositoryImpl implements FolderRepository {
     return settings
   }
 
-  private async rawAccountData(accountScopeId: string): Promise<FolderAccountData> {
+  private async rawAccountData(accountScopeId: string, newestMembershipsFirst = false): Promise<FolderAccountData> {
     const [folders, memberships, chatReferences] = await Promise.all([
       db.folders.where('accountScopeId').equals(accountScopeId).toArray(),
-      db.folder_memberships.where('accountScopeId').equals(accountScopeId).toArray(),
+      newestMembershipsFirst
+        ? db.folder_memberships.where('[accountScopeId+syncAddedAt+id]')
+          .between([accountScopeId, Dexie.minKey], [accountScopeId, Dexie.maxKey]).reverse().toArray()
+        : db.folder_memberships.where('accountScopeId').equals(accountScopeId).toArray(),
       db.folder_chat_references.where('accountScopeId').equals(accountScopeId).toArray(),
     ])
     return {
       accountScopeId,
       folders: sortByOrder(folders),
-      memberships: sortByOrder(memberships),
+      memberships: newestMembershipsFirst ? memberships : sortByOrder(memberships),
       chatReferences: [...chatReferences].sort((left, right) => compareAscii(left.chatId, right.chatId)),
     }
   }
 
-  private async markOrganizationChanged(accountScopeId: string, deviceId: string): Promise<void> {
+  private async markOrganizationChanged(accountScopeId: string, deviceId: string, syncChanged = true): Promise<void> {
     const prior = await db.folder_sync_states.get(accountScopeId)
     await db.folder_sync_states.put({
       ...prior, accountScopeId, deviceId, provider: prior?.provider ?? 'browser-sync',
-      localDataRevision: `${deviceId}:${nanoid()}`, dirty: true, updatedAt: now(),
+      localDataRevision: `${deviceId}:${nanoid()}`, dirty: syncChanged || !!prior?.dirty, updatedAt: now(),
     })
   }
 
@@ -325,17 +332,16 @@ export class FolderRepositoryImpl implements FolderRepository {
 
   private async resolveMembershipOrderKey(
     accountScopeId: string, folderId: string, position?: FolderPosition, excludeId?: string, pinned = false,
-    validatePinGroup = false,
+    localOnly = false,
   ): Promise<string> {
-    const [lower, upper] = pinned
-      ? [[accountScopeId, folderId, '0', Dexie.minKey], [accountScopeId, folderId, '1', Dexie.minKey]]
-      : orderRange(accountScopeId, folderId)
+    const group = `${localOnly ? '1' : '0'}${pinned ? '0' : '1'}`
     return indexedOrderKey({ table: db.folder_memberships,
-      index: pinned ? '[accountScopeId+folderId+displayOrderKey+id]' : '[accountScopeId+folderId+orderKey+id]',
-      lower, upper, position, excludeId, key: (row) => pinned ? row.pinnedOrderKey! : row.orderKey,
-      indexKey: pinned ? membershipDisplayOrderKey : undefined,
+      index: '[accountScopeId+folderId+displayOrderKey+id]',
+      lower: [accountScopeId, folderId, group], upper: [accountScopeId, folderId, `${group}~`],
+      position, excludeId, key: (row) => pinned ? row.pinnedOrderKey! : row.orderKey,
+      indexKey: membershipDisplayOrderKey,
       accepts: (row) => row.accountScopeId === accountScopeId && row.folderId === folderId,
-      anchorAccepts: validatePinGroup ? (row) => !!row.pinnedOrderKey === pinned : undefined,
+      anchorAccepts: (row) => !!row.pinnedOrderKey === pinned && !!row.localOnly === localOnly,
       patch: (row, orderKey) => indexMembership({ ...row, ...(pinned ? { pinnedOrderKey: orderKey } : { orderKey }), updatedAt: now() }) })
   }
 
@@ -488,7 +494,7 @@ export class FolderRepositoryImpl implements FolderRepository {
       }
       membership = {
         id: membershipId(accountScopeId, folder.id, chatId), accountScopeId, folderId: folder.id, chatId,
-        orderKey: keyBetween(undefined, undefined), createdAt: timestamp, updatedAt: timestamp,
+        orderKey: keyBetween(undefined, undefined), createdAt: timestamp, updatedAt: timestamp, syncEnrollmentId: nanoid(),
 
       }
       const existingReference = await db.folder_chat_references.get([accountScopeId, chatId])
@@ -625,9 +631,18 @@ export class FolderRepositoryImpl implements FolderRepository {
         throw new Error('Membership is unavailable')
       }
       if (prior) {
+        if (prior.localOnly) {
+          const pinned = !!prior.pinnedOrderKey
+          const orderKey = await this.resolveMembershipOrderKey(accountScopeId, input.folderId, undefined, undefined, pinned)
+          const timestamp = now()
+          result = indexMembership({ ...prior, ...(pinned ? { pinnedOrderKey: orderKey } : { orderKey }),
+            localOnly: undefined, addedAt: timestamp, updatedAt: timestamp, syncEnrollmentId: nanoid() })
+          await db.folder_memberships.put(result)
+          await this.markOrganizationChanged(accountScopeId, deviceId)
+        }
         if (input.cachedTitle !== undefined) {
           const existingChat = await db.folder_chat_references.get([accountScopeId, input.chatId])
-          if (existingChat?.cachedTitle === normalizeTitle(input.cachedTitle)) { result = prior; return result }
+          if (existingChat?.cachedTitle === normalizeTitle(input.cachedTitle)) return result ?? prior
 
           const timestamp = now()
           const chatReference: ChatReferenceRow = {
@@ -639,10 +654,9 @@ export class FolderRepositoryImpl implements FolderRepository {
 
           }
           await db.folder_chat_references.put(chatReference)
-          await this.markOrganizationChanged(accountScopeId, deviceId)
+          if (!result) await this.markOrganizationChanged(accountScopeId, deviceId)
         }
-        result = prior
-        return result
+        return result ?? prior
       }
 
       const timestamp = now()
@@ -654,6 +668,7 @@ export class FolderRepositoryImpl implements FolderRepository {
         orderKey: await this.resolveMembershipOrderKey(accountScopeId, input.folderId, input),
         createdAt: timestamp,
         updatedAt: timestamp,
+        syncEnrollmentId: nanoid(),
       }
       result = indexMembership(result)
       const alreadyOrganized = await hasValidChatMembership(Dexie.currentTransaction!, accountScopeId, input.chatId)
@@ -694,7 +709,7 @@ export class FolderRepositoryImpl implements FolderRepository {
       if (existingTarget && targetId !== sourceId) throw new Error('Chat already belongs to the target folder')
       const sameFolder = sourceId === targetId
       const pinned = sameFolder && Boolean(prior.pinnedOrderKey)
-      const orderKey = await this.resolveMembershipOrderKey(accountScopeId, targetFolderId, position, sourceId, pinned, true)
+      const orderKey = await this.resolveMembershipOrderKey(accountScopeId, targetFolderId, position, sourceId, pinned, sameFolder && !!prior.localOnly)
 
       const timestamp = now()
       result = {
@@ -704,13 +719,13 @@ export class FolderRepositoryImpl implements FolderRepository {
         ...(pinned
           ? { pinnedOrderKey: orderKey }
           : { orderKey }),
-        ...(!sameFolder ? { pinnedOrderKey: undefined } : {}),
+        ...(!sameFolder ? { pinnedOrderKey: undefined, localOnly: undefined, addedAt: timestamp, syncEnrollmentId: nanoid() } : {}),
         updatedAt: timestamp,
       }
       if (sourceId !== targetId) await db.folder_memberships.delete(sourceId)
       result = indexMembership(result)
       await db.folder_memberships.put(result)
-      await this.markOrganizationChanged(accountScopeId, deviceId)
+      await this.markOrganizationChanged(accountScopeId, deviceId, !sameFolder || !prior.localOnly)
       return result
     })
   }
@@ -721,20 +736,23 @@ export class FolderRepositoryImpl implements FolderRepository {
     const result = await runFolderMutation('promoteChat', accountScopeId, [db.folders, db.folder_memberships], async () => {
       const memberships = await db.folder_memberships.where('[accountScopeId+chatId]').equals([accountScopeId, chatId]).toArray()
       const folderIds: string[] = []
+      let syncChanged = false
       for (const row of memberships) {
         const folder = await db.folders.get(row.folderId)
         if (!folder || folder.accountScopeId !== accountScopeId) continue
         const pinned = Boolean(row.pinnedOrderKey)
+        const group = membershipDisplayOrderKey(row).slice(0, 2)
         const first = await db.folder_memberships.where('[accountScopeId+folderId+displayOrderKey+id]')
-          .between([accountScopeId, row.folderId, pinned ? '0' : '1'], [accountScopeId, row.folderId, pinned ? '1' : '2'], false, false).first()
+          .between([accountScopeId, row.folderId, group], [accountScopeId, row.folderId, `${group}~`], false, false).first()
         if (!first || first.id === row.id) continue
-        const orderKey = await this.resolveMembershipOrderKey(accountScopeId, row.folderId, { beforeId: first.id }, row.id, pinned, true)
+        const orderKey = await this.resolveMembershipOrderKey(accountScopeId, row.folderId, { beforeId: first.id }, row.id, pinned, !!row.localOnly)
         await db.folder_memberships.put(indexMembership({
           ...row, ...(pinned ? { pinnedOrderKey: orderKey } : { orderKey }), updatedAt: now(),
         }))
         folderIds.push(row.folderId)
+        syncChanged ||= !row.localOnly
       }
-      if (folderIds.length) await this.markOrganizationChanged(accountScopeId, deviceId)
+      if (folderIds.length) await this.markOrganizationChanged(accountScopeId, deviceId, syncChanged)
       return folderIds
     })
     return { ...result, commit: { ...result.commit, affected: result.data.length > 1000 ? { all: true } : { folderIds: result.data } } }
@@ -756,13 +774,13 @@ export class FolderRepositoryImpl implements FolderRepository {
         return result
       }
       const pinnedOrderKey = pinned
-        ? await this.resolveMembershipOrderKey(accountScopeId, folderId, undefined, undefined, true)
+        ? await this.resolveMembershipOrderKey(accountScopeId, folderId, undefined, undefined, true, !!prior.localOnly)
         : undefined
 
       result = { ...prior, pinnedOrderKey, updatedAt: now() }
       result = indexMembership(result)
       await db.folder_memberships.put(result)
-      await this.markOrganizationChanged(accountScopeId, deviceId)
+      await this.markOrganizationChanged(accountScopeId, deviceId, !prior.localOnly)
       return result
     })
   }
@@ -779,7 +797,7 @@ export class FolderRepositoryImpl implements FolderRepository {
       await db.folder_memberships.delete(id)
       const noMembershipsRemain = await this.pruneChatReference(accountScopeId, chatId)
       if (folder?.accountScopeId === accountScopeId && noMembershipsRemain) await this.changeChatCount(accountScopeId, -1)
-      await this.markOrganizationChanged(accountScopeId, deviceId)
+      await this.markOrganizationChanged(accountScopeId, deviceId, !prior.localOnly)
     })
   }
 
@@ -788,7 +806,7 @@ export class FolderRepositoryImpl implements FolderRepository {
     const deviceId = await this.preheatDevice()
     if (!chatId.trim()) throw new Error('A chat id is required')
     let result!: ChatReferenceRow
-    return runFolderMutation('upsertChatReference', accountScopeId, [db.folder_chat_references, db.folder_sync_states], async () => {
+    return runFolderMutation('upsertChatReference', accountScopeId, [db.folder_chat_references, db.folder_memberships, db.folder_sync_states], async () => {
       if (expectedRevision && (await db.folder_sync_states.get(accountScopeId))?.localDataRevision !== expectedRevision) throw new Error('STALE_REVISION')
       const prior = await db.folder_chat_references.get([accountScopeId, chatId])
       if (!prior) throw new Error('STALE_REVISION')
@@ -809,7 +827,8 @@ export class FolderRepositoryImpl implements FolderRepository {
 
       }
       await db.folder_chat_references.put(result)
-      await this.markOrganizationChanged(accountScopeId, deviceId)
+      const shared = await db.folder_memberships.where('[accountScopeId+chatId]').equals([accountScopeId, chatId]).filter((row) => !row.localOnly).first()
+      await this.markOrganizationChanged(accountScopeId, deviceId, !!shared)
       return result
     })
   }
@@ -852,7 +871,7 @@ export class FolderRepositoryImpl implements FolderRepository {
           if (wasOrganized) await this.changeChatCount(accountScopeId, -1)
         }
         if (reference) await db.folder_chat_references.delete([accountScopeId, chatId])
-        await this.markOrganizationChanged(accountScopeId, deviceId)
+        await this.markOrganizationChanged(accountScopeId, deviceId, active.some((row) => !row.localOnly))
       })
       return { ...result, commit: { ...result.commit, affected: folderIds.size > 1000 ? { all: true as const } : { folderIds: [...folderIds], chatIds: [chatId] } } }
     }
@@ -914,7 +933,7 @@ export class FolderRepositoryImpl implements FolderRepository {
       try {
         const view = await this.readBrowserSyncView(accountScopeId)
         if (import.meta.env.DEV) capturedRevision = view.state.localDataRevision
-        const data = await this.rawAccountData(accountScopeId)
+        const data = await this.rawAccountData(accountScopeId, true)
         const recovery = await db.folder_recovery_states.get(accountScopeId)
         if (import.meta.env.DEV) result = 'success'
         return { ...view, data, dataRevision: view.state.localDataRevision, pendingRevision: recovery?.pendingRevision }
@@ -928,7 +947,8 @@ export class FolderRepositoryImpl implements FolderRepository {
     const capture = captured ?? await this.getAccountDataWithRevision(accountScopeId)
     if (capture.data.accountScopeId !== accountScopeId) throw new Error('Snapshot belongs to a different account scope')
     try {
-      const snapshot = await saveFolderSnapshot({ accountScopeId, data: toFolderOrganizationData(capture.data) }, capture.dataRevision, reason, this.recoveryOptions, hold, capture.pendingRevision)
+      const ordered = { ...capture.data, memberships: sortByOrder(capture.data.memberships) }
+      const snapshot = await saveFolderSnapshot({ accountScopeId, data: toFolderOrganizationData(ordered) }, capture.dataRevision, reason, this.recoveryOptions, hold, capture.pendingRevision)
       clearRecoveryFailure(accountScopeId, capture.pendingRevision)
       return snapshot
     } catch (error) {
@@ -1029,7 +1049,7 @@ export class FolderRepositoryImpl implements FolderRepository {
       await db.folder_memberships.where('accountScopeId').equals(accountScopeId).delete()
       await db.folder_chat_references.where('accountScopeId').equals(accountScopeId).delete()
       await db.folders.bulkPut(data.folders.map(indexFolder))
-      await db.folder_memberships.bulkPut(data.memberships.map(indexMembership))
+      await db.folder_memberships.bulkPut(data.memberships.map((row) => indexMembership({ ...row, syncEnrollmentId: nanoid() })))
       await rebuildFolderSummary(Dexie.currentTransaction!, data)
       await db.folder_chat_references.bulkPut(data.chatReferences)
       const liveIds = new Set(data.folders.map((folder) => folder.id))
@@ -1117,7 +1137,7 @@ export class FolderRepositoryImpl implements FolderRepository {
     })
   }
 
-  async applyBrowserSyncSnapshot(accountScopeId: string, payload: FolderAccountData, manifest: BrowserSyncManifest, expectedRevision: string, resolving = false, supplied?: FolderBrowserSyncCapture): Promise<boolean> {
+  async applyBrowserSyncSnapshot(accountScopeId: string, payload: FolderAccountData, manifest: BrowserSyncManifest, expectedRevision: string, resolving = false, supplied?: FolderBrowserSyncCapture, snapshotBytes?: number): Promise<boolean> {
     requireScope(accountScopeId)
     const deviceId = await this.preheatDevice()
     const parsed = parseFolderAccountData(payload)
@@ -1125,10 +1145,16 @@ export class FolderRepositoryImpl implements FolderRepository {
     const captured = supplied ?? await this.captureBrowserSyncData(accountScopeId)
     if (captured.data.accountScopeId !== accountScopeId) throw new Error('Capture belongs to a different account scope')
     if (captured.dataRevision !== expectedRevision || captured.state.provider !== 'browser-sync') return false
-    const organizationChanged = stableStringify(toFolderOrganizationData(captured.data)) !== stableStringify(toFolderOrganizationData(parsed))
+    const windowed = manifest.schemaVersion === BROWSER_SYNC_SCHEMA_VERSION || captured.state.browserSyncCapacityLimited !== undefined
+    const next = windowed ? applyWindow(captured.data, parsed)
+      : { ...parsed, folders: parsed.folders.map(indexFolder), memberships: parsed.memberships.map(indexMembership) }
+    const folders = diffWindowRows(captured.data.folders, next.folders, (row) => row.id)
+    const memberships = diffWindowRows(captured.data.memberships, next.memberships, (row) => row.id)
+    const references = diffWindowRows(captured.data.chatReferences, next.chatReferences, (row) => row.chatId)
+    const organizationChanged = [folders, memberships, references].some(({ put, remove }) => put.length > 0 || remove.length > 0)
     let protection: FolderSnapshotRow | undefined
     try {
-      if (organizationChanged) {
+      if (organizationChanged || (windowed && captured.state.dirty)) {
         try { protection = await this.createSnapshot(accountScopeId, 'before-sync', true, captured) }
         catch (error) { throw new FolderRecoveryError('SNAPSHOT_PROTECTION_FAILED', { cause: error }) }
       }
@@ -1137,28 +1163,29 @@ export class FolderRepositoryImpl implements FolderRepository {
         const current = await this.readBrowserSyncView(accountScopeId)
         if (!sameBrowserSyncView(captured, current)) return false
         const prior = current.state
-        if ((prior?.localDataRevision ?? 'uninitialized') !== expectedRevision || (prior?.dirty && !resolving)) return false
+        if (prior.localDataRevision !== expectedRevision || (prior.dirty && !resolving && !windowed)) return false
         if (resolving) {
           const candidate = await db.folder_sync_conflicts.get(accountScopeId)
           if (stableStringify(candidate?.manifest) !== stableStringify(manifest) || candidate?.localRevision !== expectedRevision) return false
-        } else if (current.hasConflict || current.publication?.state === 'writing') return false
-        const existingFolders = await db.folders.bulkGet(parsed.folders.map((row) => row.id))
-        const existingMemberships = await db.folder_memberships.bulkGet(parsed.memberships.map((row) => row.id))
+        } else if (!windowed && (current.hasConflict || current.publication?.state === 'writing')) return false
+        const existingFolders = await db.folders.bulkGet(folders.put.map((row) => row.id))
+        const existingMemberships = await db.folder_memberships.bulkGet(memberships.put.map((row) => row.id))
         if ([...existingFolders, ...existingMemberships].some((row) => row && row.accountScopeId !== accountScopeId)) throw new Error('Browser Sync folder belongs to a different account')
-        await db.folders.where('accountScopeId').equals(accountScopeId).delete()
-        await db.folder_memberships.where('accountScopeId').equals(accountScopeId).delete()
-        await db.folder_chat_references.where('accountScopeId').equals(accountScopeId).delete()
-        await db.folders.bulkPut(parsed.folders.map(indexFolder))
-        await db.folder_memberships.bulkPut(parsed.memberships.map(indexMembership))
-        await rebuildFolderSummary(Dexie.currentTransaction!, parsed)
-        await db.folder_chat_references.bulkPut(parsed.chatReferences)
+        await db.folders.bulkDelete(folders.remove)
+        await db.folder_memberships.bulkDelete(memberships.remove)
+        await db.folder_chat_references.bulkDelete(references.remove.map((id) => [accountScopeId, id]))
+        await db.folders.bulkPut(folders.put)
+        await db.folder_memberships.bulkPut(memberships.put)
+        await db.folder_chat_references.bulkPut(references.put)
+        if (!windowed || memberships.put.length || memberships.remove.length) await rebuildFolderSummary(Dexie.currentTransaction!, next)
         const settings = await this.ensureSettings(accountScopeId)
-        const folderIds = new Set(parsed.folders.map((row) => row.id))
+        const folderIds = new Set(next.folders.map((row) => row.id))
         await db.folder_settings.put({ ...settings, ...folderSyncSettingsSchema.parse(manifest.settings),
           collapsedFolderIds: settings.collapsedFolderIds.filter((id) => folderIds.has(id)), updatedAt: now() })
         const revision = `${deviceId}:${nanoid()}`
         await db.folder_sync_states.put({ ...prior, accountScopeId, deviceId, provider: 'browser-sync',
           localDataRevision: revision, baseSnapshotId: manifest.snapshotId, dirty: false, retryAt: undefined,
+          browserSyncCapacityLimited: manifest.capacityLimited ?? prior.browserSyncCapacityLimited, browserSyncWindowBytes: snapshotBytes,
           retryCount: 0, lastErrorCode: undefined, browserSyncWarning: undefined, incompleteReplicaSince: undefined, conflictSummary: undefined, updatedAt: now() })
         await db.folder_sync_publications.delete(accountScopeId)
         await db.folder_sync_conflicts.delete(accountScopeId)
@@ -1256,7 +1283,7 @@ export class FolderRepositoryImpl implements FolderRepository {
     })
   }
 
-  async getOrCreateBrowserSyncPublication(accountScopeId: string, supplied?: FolderBrowserSyncCapture): Promise<FolderSyncPublicationRow> {
+  async getOrCreateBrowserSyncPublication(accountScopeId: string, supplied?: FolderBrowserSyncCapture, prepare?: PrepareBrowserSyncPublication): Promise<FolderSyncPublicationRow> {
     requireScope(accountScopeId)
     await this.getSettings(accountScopeId)
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1266,7 +1293,7 @@ export class FolderRepositoryImpl implements FolderRepository {
       const pending = view.publication
       // A writing publication must finish its exact bytes even after newer edits.
       const reusable = pending && (pending.state === 'writing'
-        || (pending.dataRevision === view.state.localDataRevision && pending.baseSnapshotId === view.state.baseSnapshotId
+        || (!prepare && pending.dataRevision === view.state.localDataRevision && pending.baseSnapshotId === view.state.baseSnapshotId
           && pending.settings.enabled === view.settings.enabled && pending.settings.hideOrganizedChats === view.settings.hideOrganizedChats))
       if (reusable) {
         if (await sha256Hex(pending.payload) !== pending.payloadHash) throw new Error('Invalid pending publication hash')
@@ -1283,13 +1310,14 @@ export class FolderRepositoryImpl implements FolderRepository {
       if (captured.data.accountScopeId !== accountScopeId) throw new Error('Capture belongs to a different account scope')
       if (!sameBrowserSyncView(view, captured)) continue
       // Compression and hashing stay outside the IndexedDB write transaction.
-      const payload = await encodeGzipBase64(toFolderSyncData(captured.data))
-      const publication: FolderSyncPublicationRow = {
+      const draft: BrowserSyncDraft = {
         accountScopeId, id: nanoid(), baseSnapshotId: captured.state.baseSnapshotId,
-        dataRevision: captured.dataRevision, payload, payloadHash: await sha256Hex(payload),
+        dataRevision: captured.dataRevision,
+        ...(prepare && captured.state.browserSyncCapacityLimited ? { capacityLimited: true } : {}),
         settings: { enabled: captured.settings.enabled, hideOrganizedChats: captured.settings.hideOrganizedChats },
         createdAt: now(), state: 'prepared',
       }
+      const publication = prepare ? await prepare(draft, captured.data) : await this.prepareLegacyPublication(draft, captured.data)
       const saved = await db.transaction('rw', browserSyncViewTables, async () => {
         if (!sameBrowserSyncView(captured, await this.readBrowserSyncView(accountScopeId))) return false
         await db.folder_sync_publications.put(publication)
@@ -1304,6 +1332,11 @@ export class FolderRepositoryImpl implements FolderRepository {
     throw new Error('STALE_REVISION')
   }
 
+  private async prepareLegacyPublication(draft: BrowserSyncDraft, data: FolderAccountData): Promise<FolderSyncPublicationRow> {
+    const payload = await encodeGzipBase64(toFolderSyncData(data))
+    return { ...draft, payload, payloadHash: await sha256Hex(payload) }
+  }
+
   async markBrowserSyncPublicationWriting(accountScopeId: string, snapshotId: string): Promise<void> {
     requireScope(accountScopeId)
     await db.transaction('rw', db.folder_sync_publications, async () => {
@@ -1313,13 +1346,20 @@ export class FolderRepositoryImpl implements FolderRepository {
     })
   }
 
-  async markBrowserSyncPublicationAccepted(accountScopeId: string, snapshotId: string, usage: BrowserSyncUsage): Promise<void> {
+  async markBrowserSyncPublicationAccepted(accountScopeId: string, snapshotId: string, usage: BrowserSyncUsage, snapshotBytes?: number): Promise<void> {
     requireScope(accountScopeId)
-    await db.transaction('rw', [db.folder_sync_states, db.folder_sync_publications], async () => {
+    await db.transaction('rw', [db.folder_sync_states, db.folder_sync_publications, db.folder_memberships], async () => {
       const pending = await db.folder_sync_publications.get(accountScopeId)
       const state = await db.folder_sync_states.get(accountScopeId)
       if (pending?.id !== snapshotId || !state) throw new Error('Pending Browser Sync publication changed')
+      const evictions = pending.evictions ?? []
+      const rows = await db.folder_memberships.bulkGet(evictions.map(({ id }) => id))
+      const demoted = rows.flatMap((row, index) => row?.accountScopeId === accountScopeId && !row.localOnly
+        && row.syncEnrollmentId === evictions[index].enrollmentId ? [indexMembership({ ...row, localOnly: true })] : [])
+      if (demoted.length) await db.folder_memberships.bulkPut(demoted)
       await db.folder_sync_states.put({ ...state, ...currentUsagePatch(state, usage), baseSnapshotId: snapshotId,
+        localDataRevision: demoted.length ? `${state.deviceId}:${nanoid()}` : state.localDataRevision,
+        browserSyncCapacityLimited: pending.capacityLimited ?? state.browserSyncCapacityLimited, browserSyncWindowBytes: snapshotBytes,
         dirty: pending.dataRevision !== state.localDataRevision, lastBrowserStorageWriteAt: now(), lastAttemptAt: now(),
         retryAt: undefined, retryCount: 0, lastErrorCode: undefined, browserSyncWarning: undefined,
         browserSyncProjectedUsageBytes: undefined, browserSyncProjectedTotalBytes: undefined,

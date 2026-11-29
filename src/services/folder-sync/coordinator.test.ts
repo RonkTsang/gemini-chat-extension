@@ -63,7 +63,8 @@ describe('whole snapshot decisions', () => {
     expect(await sync.recreateMissingReplica(scopeA, { expectedRevision: state.localDataRevision, baseSnapshotId: state.baseSnapshotId! }))
       .toMatchObject({ outcome: 'failed' })
     expect((await repo.getSyncState(scopeA))?.dirty).toBe(true)
-    expect((await repo.getBrowserSyncPublication(scopeA))?.state).toBe('prepared')
+    expect(await repo.getBrowserSyncPublication(scopeA)).toBeUndefined()
+    expect((await repo.getSyncState(scopeA))?.browserSyncWarning).toBe('folder-tree-too-large')
     storage.quotaBytes = 100 * 1024
     expect(await new FolderSyncCoordinator(repository()).sync(scopeA)).toMatchObject({ outcome: 'accepted-by-browser-storage' })
     expect((await repo.listFolders(scopeA))[0].name).toBe('Retained')
@@ -76,7 +77,7 @@ describe('whole snapshot decisions', () => {
     storage.values.clear()
     if (change === 'edit') await repo.createFolder(scopeA, { name: 'New edit' })
     if (change === 'remote') await remote('late-arrival', data('Other device'))
-    if (change === 'future') storage.values.set(browserSyncManifestKey(scopeA), { accountScopeId: scopeA, schemaVersion: 5 })
+    if (change === 'future') storage.values.set(browserSyncManifestKey(scopeA), { accountScopeId: scopeA, schemaVersion: 6 })
     if (change === 'orphan') storage.values.set(browserSyncChunkKey(scopeA, 0), { snapshotId: 'arriving', payload: 'partial' })
     const before = [...storage.values]
     expect(await sync.recreateMissingReplica(scopeA, { expectedRevision: state.localDataRevision, baseSnapshotId: state.baseSnapshotId! }))
@@ -86,7 +87,7 @@ describe('whole snapshot decisions', () => {
     expect((await repo.getSyncState(scopeA))?.baseSnapshotId).toBe(state.baseSnapshotId)
   })
 
-  it('protects a replica arriving after recreation was prepared and reconciles it as a conflict', async () => {
+  it('does not recreate over a late replica and protects the local version before adopting it', async () => {
     const repo = repository(); const sync = new FolderSyncCoordinator(repo)
     await repo.createFolder(scopeA, { name: 'Local' }); await sync.sync(scopeA)
     const state = (await repo.getSyncState(scopeA))!
@@ -99,9 +100,10 @@ describe('whole snapshot decisions', () => {
     })
     expect(await sync.recreateMissingReplica(scopeA, { expectedRevision: state.localDataRevision, baseSnapshotId: state.baseSnapshotId! }))
       .toMatchObject({ outcome: 'deferred' })
-    expect(await sync.sync(scopeA)).toEqual({ outcome: 'conflict' })
-    expect((await repo.listFolders(scopeA))[0].name).toBe('Local')
-    expect((await repo.getBrowserSyncConflict(scopeA))?.manifest.snapshotId).toBe('late-arrival')
+    expect(await sync.sync(scopeA)).toEqual({ outcome: 'accepted-by-browser-storage' })
+    expect((await repo.listFolders(scopeA))[0].name).toBe('Remote')
+    expect((await repo.getSyncState(scopeA))?.baseSnapshotId).toBe('late-arrival')
+    expect(await repo.listSnapshots(scopeA)).toContainEqual(expect.objectContaining({ reason: 'before-sync', folderCount: 1 }))
   })
 
   it('repairs cleared local organization and settings even when the same snapshot remains the recorded base', async () => {
@@ -148,7 +150,7 @@ describe('whole snapshot decisions', () => {
     const pending = await repo.getOrCreateBrowserSyncPublication(scopeA)
     await repo.markBrowserSyncPublicationWriting(scopeA, pending.id)
     await repo.recordBrowserSyncFailure(scopeA, 'prior failure')
-    storage.values.set(browserSyncManifestKey(scopeA), { accountScopeId: scopeA, schemaVersion: 5 })
+    storage.values.set(browserSyncManifestKey(scopeA), { accountScopeId: scopeA, schemaVersion: 6 })
     const before = [...storage.values]
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(await sync.sync(scopeA)).toEqual({ outcome: 'failed', retryAt: undefined })
@@ -344,7 +346,8 @@ describe('whole snapshot decisions', () => {
     storage.quotaBytes = 100
     expect(await sync.sync(scopeA)).toMatchObject({ outcome: 'failed' })
     expect([...storage.values]).toEqual(before)
-    expect((await repo.getBrowserSyncPublication(scopeA))!.state).toBe('prepared')
+    expect(await repo.getBrowserSyncPublication(scopeA)).toBeUndefined()
+    expect((await repo.getSyncState(scopeA))?.dirty).toBe(true)
     storage.quotaBytes = 100 * 1024
     const key = browserSyncManifestKey(scopeA)
     storage.values.set(key, { ...(storage.values.get(key) as object), snapshotId: 'unrelated' })

@@ -1,11 +1,12 @@
 import { browser } from 'wxt/browser'
 
 import { browserSyncChunkSchema, browserSyncManifestSchema, folderDeviceIdSchema, parseBrowserSyncManifest } from '@/domain/folder/schemas'
-import { BROWSER_SYNC_SCHEMA_VERSION, type BrowserSyncManifest, type BrowserSyncUsage, type FolderAccountData, type FolderSyncPublicationRow } from '@/domain/folder/types'
+import { BROWSER_SYNC_SCHEMA_VERSION, LEGACY_BROWSER_SYNC_SCHEMA_VERSION, type BrowserSyncManifest, type BrowserSyncUsage, type FolderAccountData, type FolderSyncPublicationRow } from '@/domain/folder/types'
 import { runtimeFolderDeviceIdProvider, type FolderDeviceIdProvider } from '@/services/folder-data/device-id'
-import { decodeAndVerifySyncData, stableStringify } from '../codec'
+import { decodeAndVerifySyncData, encodeGzipBase64, sha256Hex, stableStringify, toFolderSyncData } from '../codec'
+import { prioritizeWindowMemberships, selectWindow } from '../window'
 
-export const FOLDER_SYNC_BUDGET_BYTES = 70 * 1024
+export const FOLDER_SYNC_BUDGET_BYTES = (import.meta.env.DEV ? 5 : 70) * 1024
 export const CHUNK_TARGET_BYTES = 7_000
 const DEFAULT_QUOTA_BYTES = 100 * 1024
 const DEFAULT_QUOTA_BYTES_PER_ITEM = 8 * 1024
@@ -18,7 +19,7 @@ type SyncAreaWithLimits = typeof browser.storage.sync & {
 export type BrowserSyncReadResult =
   | { status: 'absent'; hasChunks?: true }
   | { status: 'unsupported-schema-version'; schemaVersion: number }
-  | { status: 'complete'; manifest: BrowserSyncManifest; data: FolderAccountData }
+  | { status: 'complete'; manifest: BrowserSyncManifest; data: FolderAccountData; snapshotBytes?: number }
   | { status: 'incomplete'; manifest: BrowserSyncManifest; missingChunkIndexes: number[] }
   | { status: 'invalid'; code: string; manifest?: BrowserSyncManifest }
 
@@ -29,7 +30,10 @@ export interface BrowserSyncPublishResult {
   quotaBytes: number
   folderBudgetBytes: number
   usagePercent: number
+  snapshotBytes?: number
 }
+
+export type BrowserSyncDraft = Omit<FolderSyncPublicationRow, 'payload' | 'payloadHash'>
 
 export class BrowserSyncQuotaError extends Error {
   constructor(
@@ -37,6 +41,10 @@ export class BrowserSyncQuotaError extends Error {
     readonly usage?: BrowserSyncPublishResult,
     readonly currentUsage?: BrowserSyncUsage,
   ) { super(code) }
+}
+
+export class BrowserSyncTreeQuotaError extends BrowserSyncQuotaError {
+  constructor(error: BrowserSyncQuotaError) { super(error.code, error.usage, error.currentUsage) }
 }
 
 export class BrowserSyncReplicaChangedError extends Error {
@@ -77,7 +85,8 @@ function unsupportedVersion(value: unknown, accountScopeId: string): number | un
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const envelope = value as Record<string, unknown>
   return envelope.accountScopeId === accountScopeId && typeof envelope.schemaVersion === 'number'
-    && Number.isSafeInteger(envelope.schemaVersion) && envelope.schemaVersion > 0 && envelope.schemaVersion !== BROWSER_SYNC_SCHEMA_VERSION
+    && Number.isSafeInteger(envelope.schemaVersion) && envelope.schemaVersion > 0
+    && envelope.schemaVersion !== BROWSER_SYNC_SCHEMA_VERSION && envelope.schemaVersion !== LEGACY_BROWSER_SYNC_SCHEMA_VERSION
     ? envelope.schemaVersion : undefined
 }
 
@@ -120,21 +129,47 @@ function chunksFor(payload: string, accountScopeId: string, snapshotId: string, 
   let cursor = 0
   // Gzip Base64 is ASCII, so string slices preserve its encoding.
   while (cursor < payload.length) {
-    let low = 1
-    let high = payload.length - cursor
-    let best = 0
-    while (low <= high) {
-      const length = Math.floor((low + high) / 2)
-      if (storageItemBytes(browserSyncChunkKey(accountScopeId, chunks.length),
-        { did, snapshotId, payload: payload.slice(cursor, cursor + length) }) <= limit) {
-        best = length; low = length + 1
-      } else high = length - 1
-    }
-    if (!best) throw new BrowserSyncQuotaError('item-too-large')
-    chunks.push(payload.slice(cursor, cursor + best))
-    cursor += best
+    if (chunks.length === DEFAULT_MAX_ITEMS) throw new BrowserSyncQuotaError('max-items-exceeded')
+    const overhead = storageItemBytes(browserSyncChunkKey(accountScopeId, chunks.length), { did, snapshotId, payload: '' })
+    const length = limit - overhead
+    if (length <= 0) throw new BrowserSyncQuotaError('item-too-large')
+    chunks.push(payload.slice(cursor, cursor + length))
+    cursor += length
   }
   return chunks
+}
+
+function buildSnapshot(publication: FolderSyncPublicationRow, did: string, currentUsage: BrowserSyncUsage) {
+  const { accountScopeId, payload, id, baseSnapshotId, settings } = publication
+  if (payload.length > FOLDER_SYNC_BUDGET_BYTES) throw new BrowserSyncQuotaError('folder-budget-exceeded', undefined, currentUsage)
+  const chunks = chunksFor(payload, accountScopeId, id, did)
+  const manifest = parseBrowserSyncManifest({ did, schemaVersion: publication.schemaVersion ?? LEGACY_BROWSER_SYNC_SCHEMA_VERSION,
+    accountScopeId, snapshotId: id, ...(baseSnapshotId ? { baseSnapshotId } : {}),
+    ...(publication.schemaVersion ? { capacityLimited: publication.capacityLimited } : {}),
+    chunkCount: chunks.length, payloadBytes: payload.length, payloadHash: publication.payloadHash, settings })
+  const entries: Record<string, unknown> = { [browserSyncManifestKey(accountScopeId)]: manifest }
+  chunks.forEach((payload, index) => { entries[browserSyncChunkKey(accountScopeId, index)] = { did, snapshotId: id, payload } })
+  return { manifest, entries }
+}
+
+function accountBaseline(values: Record<string, unknown>, accountScopeId: string) {
+  const entries = Object.entries(values).filter(([key]) => folderSyncKeyScope(key) !== accountScopeId)
+  return { itemCount: entries.length, usage: calculateBrowserSyncUsage(Object.fromEntries(entries)) }
+}
+
+function preflight(entries: Record<string, unknown>, baseline: ReturnType<typeof accountBaseline>, currentUsage: BrowserSyncUsage): BrowserSyncPublishResult {
+  const limits = syncLimits()
+  const itemSizes = Object.entries(entries).map(([key, value]) => storageItemBytes(key, value))
+  const snapshotBytes = itemSizes.reduce((sum, bytes) => sum + bytes, 0)
+  const projectedFolderBytes = baseline.usage.folderBytes + snapshotBytes
+  const result = { projectedFolderBytes, snapshotBytes, projectedTotalBytes: baseline.usage.totalBytes + snapshotBytes,
+    projectedItemCount: baseline.itemCount + itemSizes.length, quotaBytes: limits.quotaBytes,
+    folderBudgetBytes: FOLDER_SYNC_BUDGET_BYTES, usagePercent: projectedFolderBytes / FOLDER_SYNC_BUDGET_BYTES * 100 }
+  if (itemSizes.some((bytes) => bytes > limits.quotaBytesPerItem)) throw new BrowserSyncQuotaError('item-too-large', result, currentUsage)
+  if (result.projectedFolderBytes > FOLDER_SYNC_BUDGET_BYTES) throw new BrowserSyncQuotaError('folder-budget-exceeded', result, currentUsage)
+  if (result.projectedTotalBytes > limits.quotaBytes) throw new BrowserSyncQuotaError('quota-exceeded', result, currentUsage)
+  if (result.projectedItemCount > limits.maxItems) throw new BrowserSyncQuotaError('max-items-exceeded', result, currentUsage)
+  return result
 }
 
 function parseChunk(value: unknown, snapshotId: string, did?: string): string | undefined {
@@ -185,8 +220,50 @@ export class BrowserSyncFolderProvider {
       const latestVersion = unsupportedVersion(latest, accountScopeId)
       if (latestVersion !== undefined) return { status: 'unsupported-schema-version', schemaVersion: latestVersion }
       if (stableStringify(latest) !== stableStringify(first)) return { status: 'invalid', code: 'replica-changed', manifest }
-      return { status: 'complete', manifest, data }
+      const snapshotBytes = storageItemBytes(key, first) + keys.reduce((sum, key) => sum + storageItemBytes(key, values[key]), 0)
+      return { status: 'complete', manifest, data, snapshotBytes }
     } catch { return { status: 'invalid', code: 'invalid-payload', manifest } }
+  }
+
+  async prepare(draft: BrowserSyncDraft, data: FolderAccountData): Promise<FolderSyncPublicationRow> {
+    const values = await browser.storage.sync.get(null) as Record<string, unknown>
+    const key = browserSyncManifestKey(draft.accountScopeId)
+    assertSupportedVersion(values[key], draft.accountScopeId)
+    const baseline = accountBaseline(values, draft.accountScopeId)
+    const usage = calculateBrowserSyncUsage(values)
+    const did = folderDeviceIdSchema.parse(await this.deviceIdProvider.getDeviceId())
+    const ordered = prioritizeWindowMemberships(data.memberships)
+    const probe = async (count: number): Promise<FolderSyncPublicationRow> => {
+      const payload = await encodeGzipBase64(toFolderSyncData(selectWindow(data, ordered.slice(0, count))))
+      const publication = { ...draft, schemaVersion: BROWSER_SYNC_SCHEMA_VERSION,
+        capacityLimited: count < ordered.length || !!draft.capacityLimited, payload, payloadHash: await sha256Hex(payload) }
+      preflight(buildSnapshot(publication, did, usage).entries, baseline, usage)
+      return publication
+    }
+    const treeOnly = async () => {
+      try { return await probe(0) }
+      catch (error) {
+        if (error instanceof BrowserSyncQuotaError) throw new BrowserSyncTreeQuotaError(error)
+        throw error
+      }
+    }
+    if (!ordered.length) return treeOnly()
+    try { return await probe(ordered.length) }
+    catch (error) { if (!(error instanceof BrowserSyncQuotaError)) throw error }
+
+    // Probe real gzip sizes. Keep the best passing result even when compression is not monotonic.
+    let best = await treeOnly()
+    let lower = 0
+    let upper = ordered.length
+    for (let attempt = 0; attempt < 16 && upper - lower > 1; attempt += 1) {
+      const count = Math.floor((lower + upper) / 2)
+      try { best = await probe(count); lower = count }
+      catch (error) {
+        if (!(error instanceof BrowserSyncQuotaError)) throw error
+        upper = count
+      }
+    }
+    return { ...best, evictions: ordered.slice(lower).map(({ id, syncEnrollmentId }) => ({ id, enrollmentId: syncEnrollmentId })) }
   }
 
   async publish(publication: FolderSyncPublicationRow, onWriting: () => Promise<void>): Promise<BrowserSyncPublishResult> {
@@ -194,15 +271,9 @@ export class BrowserSyncFolderProvider {
     const key = browserSyncManifestKey(accountScopeId)
     const values = await browser.storage.sync.get(null) as Record<string, unknown>
     assertSupportedVersion(values[key], accountScopeId)
-    if (new TextEncoder().encode(publication.payload).byteLength > FOLDER_SYNC_BUDGET_BYTES) {
-      throw new BrowserSyncQuotaError('folder-budget-exceeded', undefined, calculateBrowserSyncUsage(values))
-    }
+    const currentUsage = calculateBrowserSyncUsage(values)
     const did = folderDeviceIdSchema.parse(await this.deviceIdProvider.getDeviceId())
-    const chunks = chunksFor(publication.payload, accountScopeId, publication.id, did)
-    const manifest = parseBrowserSyncManifest({ did, schemaVersion: BROWSER_SYNC_SCHEMA_VERSION, accountScopeId, snapshotId: publication.id,
-      ...(publication.baseSnapshotId ? { baseSnapshotId: publication.baseSnapshotId } : {}),
-      chunkCount: chunks.length, payloadBytes: new TextEncoder().encode(publication.payload).byteLength,
-      payloadHash: publication.payloadHash, settings: publication.settings })
+    const { manifest, entries: next } = buildSnapshot(publication, did, currentUsage)
     await decodeAndVerifySyncData(manifest, publication.payload)
     const prior = values[key]
     let current: BrowserSyncManifest | undefined
@@ -219,7 +290,7 @@ export class BrowserSyncFolderProvider {
     const prefix = browserSyncChunkPrefix(accountScopeId)
     const accountChunks = Object.keys(values).filter((entry) => entry.startsWith(prefix) && folderSyncKeyScope(entry) === accountScopeId)
     if (!current && !interruptedOwnWrite && accountChunks.length) throw new BrowserSyncReplicaChangedError()
-    const activeKeys = new Set(Array.from({ length: current?.chunkCount ?? chunks.length }, (_, index) => browserSyncChunkKey(accountScopeId, index)))
+    const activeKeys = new Set(Array.from({ length: current?.chunkCount ?? manifest.chunkCount }, (_, index) => browserSyncChunkKey(accountScopeId, index)))
     for (const chunkKey of accountChunks.filter((key) => activeKeys.has(key))) {
       const value = values[chunkKey]
       const chunkSnapshotId = typeof value === 'object' && value ? (value as Record<string, unknown>).snapshotId : undefined
@@ -233,27 +304,16 @@ export class BrowserSyncFolderProvider {
       try { await decodeAndVerifySyncData(current, active.join('')) }
       catch { throw new BrowserSyncReplicaChangedError() }
     }
-    const next: Record<string, unknown> = { [key]: manifest }
-    chunks.forEach((payload, index) => { next[browserSyncChunkKey(accountScopeId, index)] = { did, snapshotId: publication.id, payload } })
-    const staleKeys = accountChunks.filter((entry) => !Object.hasOwn(next, entry))
-    const projected = { ...values, ...next }
-    staleKeys.forEach((entry) => delete projected[entry])
-    const usage = calculateBrowserSyncUsage(projected)
-    const currentUsage = calculateBrowserSyncUsage(values)
-    const limits = syncLimits()
-    const result: BrowserSyncPublishResult = { projectedFolderBytes: usage.folderBytes,
-      projectedTotalBytes: usage.totalBytes, projectedItemCount: Object.keys(projected).length,
-      quotaBytes: limits.quotaBytes, folderBudgetBytes: FOLDER_SYNC_BUDGET_BYTES, usagePercent: usage.usagePercent }
-    for (const [entry, value] of Object.entries(next)) {
-      if (storageItemBytes(entry, value) > limits.quotaBytesPerItem) throw new BrowserSyncQuotaError('item-too-large', result, currentUsage)
-    }
-    if (usage.folderBytes > FOLDER_SYNC_BUDGET_BYTES) throw new BrowserSyncQuotaError('folder-budget-exceeded', result, currentUsage)
-    if (usage.totalBytes > limits.quotaBytes) throw new BrowserSyncQuotaError('quota-exceeded', result, currentUsage)
-    if (result.projectedItemCount > limits.maxItems) throw new BrowserSyncQuotaError('max-items-exceeded', result, currentUsage)
     // All validation and preflight precede both the durable writing marker and destructive cleanup.
-    const latest = (await browser.storage.sync.get(key))[key]
-    assertSupportedVersion(latest, accountScopeId)
-    if (stableStringify(latest) !== stableStringify(prior)) throw new BrowserSyncReplicaChangedError()
+    const latestValues = await browser.storage.sync.get(null) as Record<string, unknown>
+    assertSupportedVersion(latestValues[key], accountScopeId)
+    if (stableStringify(latestValues[key]) !== stableStringify(prior)
+      || [...activeKeys].some((chunkKey) => stableStringify(latestValues[chunkKey]) !== stableStringify(values[chunkKey]))) {
+      throw new BrowserSyncReplicaChangedError()
+    }
+    const staleKeys = Object.keys(latestValues).filter((entry) => entry.startsWith(prefix)
+      && folderSyncKeyScope(entry) === accountScopeId && !Object.hasOwn(next, entry))
+    const result = preflight(next, accountBaseline(latestValues, accountScopeId), calculateBrowserSyncUsage(latestValues))
     await onWriting()
     const beforeWrite = (await browser.storage.sync.get(key))[key]
     assertSupportedVersion(beforeWrite, accountScopeId)

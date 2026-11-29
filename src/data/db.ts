@@ -6,6 +6,7 @@
 import Dexie, { type Table } from 'dexie'
 import { folderAccessMiddleware } from './folder-access'
 import type { FolderOrganizationSummaryRow } from './folder-summary'
+import { indexMembership } from '@/domain/folder/local-indexes'
 
 import type { GemAvatarAssetRow } from '@/domain/gem-avatar/types'
 import type { QuickFollowIconKey } from '@/domain/quick-follow/iconKeys'
@@ -143,6 +144,11 @@ export class GeminiExtensionDB extends Dexie {
       folder_recovery_states: 'accountScopeId, updatedAt',
       folder_organization_summaries: 'accountScopeId',
     })
+    this.version(17).stores({
+      folder_memberships: 'id, accountScopeId, [accountScopeId+folderId], [accountScopeId+folderId+displayOrderKey+id], [accountScopeId+syncAddedAt+id], [accountScopeId+chatId], [accountScopeId+chatId+folderId], &[accountScopeId+folderId+chatId]',
+    }).upgrade((transaction) => transaction.table<FolderMembershipRow>('folder_memberships').toCollection().modify((row) => {
+      Object.assign(row, indexMembership(row))
+    }))
   }
 }
 

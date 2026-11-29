@@ -201,7 +201,7 @@ it.each([
   await vi.waitFor(() => expect(coordinator.sync).toHaveBeenCalledExactlyOnceWith(scope, undefined, true))
 })
 
-it.each([5, 3])('does not suppress an unknown manifest version %s', async (schemaVersion) => {
+it.each([6, 3])('does not suppress an unknown manifest version %s', async (schemaVersion) => {
   const coordinator = { sync: vi.fn(async () => ({})) }
   const scheduler = new FolderSyncScheduler(coordinator as never, ownIdentity)
   scheduler.requestStorageChanges({ [`folders:${scope}:manifest`]: { newValue: { ...ownManifest, schemaVersion } } })

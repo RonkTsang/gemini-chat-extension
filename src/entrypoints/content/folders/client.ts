@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid'
 
 import { ExtensionRpcClient } from '@/integrations/extension-rpc/client'
 import { folderRpcResponseSchema, type FolderRpcMethod, type FolderRpcResponse } from '@/domain/folder/rpc'
-import type { ChatReferenceRow, FolderProjection, FolderRow, FolderSettingsRow } from '@/domain/folder/types'
+import type { ChatReferenceRow, FolderProjection, FolderRow, FolderSettingsRow, FolderSyncStateRow } from '@/domain/folder/types'
 import type { FolderChange } from '@/domain/folder/changes'
 import { tt } from '@/utils/i18n'
 import type { FolderChatSummaryPage, FolderSidebarState } from '@/domain/folder/sidebar'
@@ -24,7 +24,7 @@ export interface BrowserSyncStatusProjection {
   lastBrowserStorageWriteAt?: string
   conflict?: { snapshotId: string; localRevision: string }
   retryAt?: string
-  warning?: 'quota-exceeded' | 'write-failed' | 'incomplete-replica' | 'invalid-replica' | 'missing-replica' | 'recovery-protection-failed' | 'unsupported-schema-version'
+  warning?: FolderSyncStateRow['browserSyncWarning']
   currentUsageBytes?: number
   folderCount?: number
   chatCount?: number
@@ -34,6 +34,8 @@ export interface BrowserSyncStatusProjection {
   projectedTotalBytes?: number
   usageMeasuredAt?: string
   usageBudgetBytes?: number
+  windowBytes?: number
+  capacityLimited?: boolean
   usagePercent?: number
   showCapacityNotice: boolean
   localRecoveryWarning?: 'snapshot-failed' | 'quota-exceeded' | 'budget-exceeded' | 'snapshot-too-large'
@@ -255,6 +257,7 @@ export class FolderBackgroundClient {
       memberships: page.items.map((chat) => ({
         id: `${accountScopeId}:${folderId}:${chat.chatId}`, accountScopeId, folderId,
         chatId: chat.chatId, orderKey: chat.orderKey, pinnedOrderKey: chat.pinnedOrderKey,
+        ...(chat.localOnly ? { localOnly: true } : {}),
       } as FolderProjection['memberships'][number])),
       chatReferences: page.items.map((chat) => ({
         accountScopeId, chatId: chat.chatId, cachedTitle: chat.cachedTitle,

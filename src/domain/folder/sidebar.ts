@@ -5,6 +5,7 @@ export interface FolderChatSummary {
   cachedTitle: string
   orderKey: string
   pinnedOrderKey?: string
+  localOnly?: boolean
 }
 
 export interface FolderChatSummaryPage {

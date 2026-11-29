@@ -1,19 +1,21 @@
 import { nanoid } from 'nanoid'
 
 import { folderRepository, FolderCoordinatorLeaseBusyError, type FolderRepository } from '@/data/repositories/folderRepository'
-import type { BrowserSyncRecreationRequest, FolderBrowserSyncCapture, FolderAccountData, FolderSyncPublicationRow, FolderSyncRunResult, FolderSnapshotRow } from '@/domain/folder/types'
+import { BROWSER_SYNC_SCHEMA_VERSION, type BrowserSyncRecreationRequest, type FolderBrowserSyncCapture, type FolderAccountData, type FolderSyncPublicationRow, type FolderSyncRunResult, type FolderSnapshotRow } from '@/domain/folder/types'
 import { publishFolderInvalidation } from '@/entrypoints/background/folders/invalidation'
 import { FolderRecoveryError } from '@/services/folder-recovery/storage'
 import { logDevError, logDevEvent } from '@/utils/devLogger'
 import { stableStringify, fromFolderSyncData, toFolderSyncData } from './codec'
+import { selectWindow } from './window'
 import {
-  browserSyncManifestKey, BrowserSyncFolderProvider, BrowserSyncQuotaError, BrowserSyncReplicaChangedError, BrowserSyncUnsupportedVersionError,
-  type BrowserSyncPublishResult, type BrowserSyncReadResult,
+  browserSyncManifestKey, BrowserSyncFolderProvider, BrowserSyncQuotaError, BrowserSyncReplicaChangedError, BrowserSyncTreeQuotaError, BrowserSyncUnsupportedVersionError,
+  type BrowserSyncDraft, type BrowserSyncPublishResult, type BrowserSyncReadResult,
 } from './providers/browser-sync'
 
 export type { FolderSyncRunResult } from '@/domain/folder/types'
 export interface FolderSyncTransport {
   read(accountScopeId: string): Promise<BrowserSyncReadResult>
+  prepare?(draft: BrowserSyncDraft, data: FolderAccountData): Promise<FolderSyncPublicationRow>
   publish(publication: FolderSyncPublicationRow, onWriting: () => Promise<void>): Promise<BrowserSyncPublishResult>
 }
 
@@ -49,7 +51,7 @@ export class FolderSyncCoordinator {
   }
 
   private async publish(accountScopeId: string, pending: FolderSyncPublicationRow | undefined, context: { syncRunId: string; traceId?: string }, captured?: FolderBrowserSyncCapture): Promise<FolderSyncRunResult> {
-    const publication = pending ?? await this.repository.getOrCreateBrowserSyncPublication(accountScopeId, captured)
+    const publication = pending ?? await this.repository.getOrCreateBrowserSyncPublication(accountScopeId, captured, this.transport.prepare?.bind(this.transport))
     logDevEvent('debug', '[Folders][sync]', 'browser-sync.publish.started', { accountScopeId, ...context,
       manifestKey: browserSyncManifestKey(accountScopeId), snapshotId: publication.id, baseSnapshotId: publication.baseSnapshotId,
       dataRevision: publication.dataRevision, publicationState: publication.state })
@@ -58,8 +60,8 @@ export class FolderSyncCoordinator {
     await this.repository.markBrowserSyncPublicationAccepted(accountScopeId, publication.id, {
       folderBytes: usage.projectedFolderBytes, folderBudgetBytes: usage.folderBudgetBytes,
       totalBytes: usage.projectedTotalBytes, quotaBytes: usage.quotaBytes, usagePercent: usage.usagePercent,
-    })
-    await this.invalidate(accountScopeId)
+    }, usage.snapshotBytes)
+    await this.invalidate(accountScopeId, !!publication.evictions?.length)
     logDevEvent('info', '[Folders][sync]', 'browser-sync.publish.accepted', { accountScopeId, ...context, snapshotId: publication.id, dataRevision: publication.dataRevision })
     // An edit made during storage.set remains dirty and has a durable wake after restart.
     return { outcome: 'accepted-by-browser-storage',
@@ -73,7 +75,8 @@ export class FolderSyncCoordinator {
     const retryAt = await this.repository.recordBrowserSyncFailure(accountScopeId,
       quota?.code ?? (error instanceof Error ? error.message.slice(0, 160) : 'browser-sync-failed'),
       error instanceof BrowserSyncUnsupportedVersionError ? 'unsupported-schema-version'
-        : quota ? 'quota-exceeded' : protection ? 'recovery-protection-failed' : 'write-failed',
+        : error instanceof BrowserSyncTreeQuotaError ? 'folder-tree-too-large'
+          : quota ? 'quota-exceeded' : protection ? 'recovery-protection-failed' : 'write-failed',
       quota?.usage ? { folderBytes: quota.usage.projectedFolderBytes, folderBudgetBytes: quota.usage.folderBudgetBytes,
         totalBytes: quota.usage.projectedTotalBytes, quotaBytes: quota.usage.quotaBytes, usagePercent: quota.usage.usagePercent } : undefined)
     await this.invalidate(accountScopeId)
@@ -132,7 +135,8 @@ export class FolderSyncCoordinator {
       const capture = await this.repository.captureBrowserSyncData(accountScopeId)
       const current = capture.state
       if (current.provider !== 'browser-sync') return { outcome: 'deferred' }
-      if (capture.hasConflict || (current?.dirty && current.baseSnapshotId !== remote.manifest.snapshotId)) {
+      const windowed = remote.manifest.schemaVersion === BROWSER_SYNC_SCHEMA_VERSION || current.browserSyncCapacityLimited !== undefined
+      if (!windowed && (capture.hasConflict || (current.dirty && current.baseSnapshotId !== remote.manifest.snapshotId))) {
         if (!await this.repository.recordBrowserSyncConflict(accountScopeId, remote.data, remote.manifest, capture.dataRevision, capture)) {
           return { outcome: 'deferred', retryAt: new Date(Date.now() + 60_000).toISOString() }
         }
@@ -141,10 +145,11 @@ export class FolderSyncCoordinator {
         return { outcome: 'conflict' }
       }
       if (current?.baseSnapshotId === remote.manifest.snapshotId) {
-        if (current.dirty || capture.publication) return await this.publish(accountScopeId, capture.publication?.state === 'writing' ? capture.publication : undefined, context, capture)
+        if (!capture.hasConflict && (current.dirty || capture.publication)) return await this.publish(accountScopeId, capture.publication?.state === 'writing' ? capture.publication : undefined, context, capture)
         // A retained base ID alone does not prove the local organization survived
         // a partial reset. Clean data must still describe that complete snapshot.
-        if (organizationContent(capture.data) === organizationContent(remote.data)
+        const shared = windowed ? selectWindow(capture.data, capture.data.memberships.filter((row) => !row.localOnly)) : capture.data
+        if (!capture.hasConflict && organizationContent(shared) === organizationContent(remote.data)
           && capture.settings.enabled === remote.manifest.settings.enabled
           && capture.settings.hideOrganizedChats === remote.manifest.settings.hideOrganizedChats) {
           if (await this.repository.recordBrowserSyncHealthy(accountScopeId, remote.manifest.snapshotId, capture.dataRevision, capture)) await this.invalidate(accountScopeId)
@@ -153,7 +158,7 @@ export class FolderSyncCoordinator {
         }
         logDevEvent('info', '[Folders][sync]', 'browser-sync.local-replica.repair-needed', { accountScopeId, ...context, snapshotId: remote.manifest.snapshotId })
       }
-      if (!await this.repository.applyBrowserSyncSnapshot(accountScopeId, remote.data, remote.manifest, capture.dataRevision, false, capture)) {
+      if (!await this.repository.applyBrowserSyncSnapshot(accountScopeId, remote.data, remote.manifest, capture.dataRevision, false, capture, remote.snapshotBytes)) {
         return { outcome: 'deferred', retryAt: new Date(Date.now() + 60_000).toISOString() }
       }
       logDevEvent('info', '[Folders][sync]', 'browser-sync.snapshot.applied', { accountScopeId, ...context, snapshotId: remote.manifest.snapshotId, dataRevision: capture.dataRevision })

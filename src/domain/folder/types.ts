@@ -3,7 +3,8 @@ import type { FolderAffected } from './changes'
 
 export const ROOT_FOLDER_ID = '__root__' as const
 export const BROWSER_SYNC_CAPACITY_NOTICE_THRESHOLD_PERCENT = 80
-export const BROWSER_SYNC_SCHEMA_VERSION = 4 as const
+export const BROWSER_SYNC_SCHEMA_VERSION = 5 as const
+export const LEGACY_BROWSER_SYNC_SCHEMA_VERSION = 4 as const
 
 export interface BrowserSyncUsage {
   folderBytes: number
@@ -21,7 +22,8 @@ export interface FolderSyncSettings { enabled: boolean; hideOrganizedChats: bool
 
 export interface BrowserSyncManifest {
   did?: string
-  schemaVersion: typeof BROWSER_SYNC_SCHEMA_VERSION
+  schemaVersion: typeof BROWSER_SYNC_SCHEMA_VERSION | typeof LEGACY_BROWSER_SYNC_SCHEMA_VERSION
+  capacityLimited?: boolean
   accountScopeId: string
   snapshotId: string
   baseSnapshotId?: string
@@ -48,12 +50,17 @@ export interface FolderRow {
 export interface FolderMembershipRow {
   /** Local index only; excluded from portable organization data. */
   displayOrderKey?: string
+  syncAddedAt?: string
+  syncEnrollmentId?: string
+  localOnly?: boolean
   id: string
   accountScopeId: string
   folderId: string
   chatId: string
   orderKey: FolderOrderKey
   pinnedOrderKey?: FolderOrderKey
+  /** When moved or explicitly added again; otherwise use createdAt. */
+  addedAt?: string
   createdAt: string
   updatedAt: string
 }
@@ -80,6 +87,9 @@ export interface FolderSyncPublicationRow {
   dataRevision: string
   payloadHash: string
   payload: string
+  schemaVersion?: typeof BROWSER_SYNC_SCHEMA_VERSION
+  capacityLimited?: boolean
+  evictions?: Array<{ id: string; enrollmentId?: string }>
   settings: FolderSyncSettings
   createdAt: string
   state: 'prepared' | 'writing'
@@ -115,7 +125,7 @@ export interface FolderSyncStateRow {
   retryAt?: string
   retryCount?: number
   lastErrorCode?: string
-  browserSyncWarning?: 'quota-exceeded' | 'write-failed' | 'incomplete-replica' | 'invalid-replica' | 'missing-replica' | 'recovery-protection-failed' | 'unsupported-schema-version'
+  browserSyncWarning?: 'quota-exceeded' | 'folder-tree-too-large' | 'write-failed' | 'incomplete-replica' | 'invalid-replica' | 'missing-replica' | 'recovery-protection-failed' | 'unsupported-schema-version'
   browserSyncCurrentUsageBytes?: number
   browserSyncCurrentTotalBytes?: number
   browserSyncQuotaBytes?: number
@@ -123,6 +133,8 @@ export interface FolderSyncStateRow {
   browserSyncProjectedTotalBytes?: number
   browserSyncUsageMeasuredAt?: string
   browserSyncBudgetBytes?: number
+  browserSyncWindowBytes?: number
+  browserSyncCapacityLimited?: boolean
   browserSyncLastDismissedUsagePercent?: number
   incompleteReplicaSince?: string
   updatedAt: string
@@ -241,12 +253,13 @@ export interface FolderAccountData {
 /** Shared portable data for Browser Sync, restore points, and exports. */
 export interface FolderOrganizationData {
   folders: Omit<FolderRow, 'accountScopeId' | 'nameKey'>[]
-  memberships: Omit<FolderMembershipRow, 'accountScopeId' | 'displayOrderKey'>[]
+  memberships: Omit<FolderMembershipRow, 'accountScopeId' | 'displayOrderKey' | 'syncAddedAt' | 'syncEnrollmentId'>[]
   chatReferences: Omit<ChatReferenceRow, 'accountScopeId'>[]
 }
 
-/** Browser Sync uses the same current-entity organization format. */
-export type FolderSyncData = FolderOrganizationData
+export type FolderSyncData = Omit<FolderOrganizationData, 'memberships'> & {
+  memberships: Omit<FolderOrganizationData['memberships'][number], 'localOnly'>[]
+}
 
 export interface FolderExportPayload {
   schemaVersion: 1

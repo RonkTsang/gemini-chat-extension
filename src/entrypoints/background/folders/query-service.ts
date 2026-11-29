@@ -3,6 +3,7 @@ import Dexie from 'dexie'
 
 import { db } from '@/data/db'
 import { newestSnapshots } from '@/services/folder-recovery/storage'
+import { FOLDER_SYNC_BUDGET_BYTES } from '@/services/folder-sync/providers/browser-sync'
 import { toSnapshotSummary } from '@/domain/folder/snapshot'
 import { readRecoveryFailure } from '@/services/folder-recovery/failure-fallback'
 import { membershipDisplayOrderKey } from '@/domain/folder/local-indexes'
@@ -26,7 +27,7 @@ function parseCursor(cursor?: string): { orderKey: string; id: string } | undefi
   if (!cursor) return undefined
   const separator = cursor.indexOf('.')
   if (separator <= 0 || separator === cursor.length - 1
-    || !/^(?:[0-9A-Za-z]{32}|[01][0-9A-Za-z]{32})$/u.test(cursor.slice(0, separator))) throw new Error('Cursor is invalid')
+    || !/^[01]{0,2}[0-9A-Za-z]{32}$/u.test(cursor.slice(0, separator))) throw new Error('Cursor is invalid')
   return { orderKey: cursor.slice(0, separator), id: cursor.slice(separator + 1) }
 }
 
@@ -142,6 +143,7 @@ export class FolderQueryService {
         items: result.items.map((row, index) => ({
           chatId: row.chatId, cachedTitle: references[index]?.cachedTitle ?? '', orderKey: row.orderKey,
           ...(row.pinnedOrderKey ? { pinnedOrderKey: row.pinnedOrderKey } : {}),
+          ...(row.localOnly ? { localOnly: true } : {}),
         })),
         nextCursor: result.nextCursor,
       }
@@ -203,9 +205,11 @@ export class FolderQueryService {
         projectedUsageBytes: state?.browserSyncProjectedUsageBytes,
         projectedTotalBytes: state?.browserSyncProjectedTotalBytes,
         usageMeasuredAt: state?.browserSyncUsageMeasuredAt,
-        usageBudgetBytes: state?.browserSyncBudgetBytes,
+        usageBudgetBytes: state?.browserSyncBudgetBytes ?? (state?.browserSyncWindowBytes === undefined ? undefined : FOLDER_SYNC_BUDGET_BYTES),
+        windowBytes: state?.browserSyncWindowBytes,
+        capacityLimited: state?.browserSyncCapacityLimited,
         usagePercent,
-        showCapacityNotice: !state?.browserSyncWarning
+        showCapacityNotice: !state?.browserSyncWarning && !state?.browserSyncCapacityLimited
           && usagePercent !== undefined
           && usagePercent >= BROWSER_SYNC_CAPACITY_NOTICE_THRESHOLD_PERCENT
           && (state?.browserSyncLastDismissedUsagePercent === undefined

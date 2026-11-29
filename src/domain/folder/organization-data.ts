@@ -6,7 +6,8 @@ export function toFolderOrganizationData(data: FolderAccountData): FolderOrganiz
     rows.map(({ accountScopeId: _, ...row }) => row)
   return {
     folders: unscoped(data.folders).map(({ nameKey: _, ...row }) => row),
-    memberships: unscoped(data.memberships).map(({ displayOrderKey: _, ...row }) => ({ ...row, id: `${row.folderId}:${row.chatId}` })),
+    memberships: unscoped(data.memberships).map(({ displayOrderKey, syncAddedAt, syncEnrollmentId, ...row }) =>
+      ({ ...row, id: `${row.folderId}:${row.chatId}` })),
     chatReferences: unscoped(data.chatReferences),
   }
 }

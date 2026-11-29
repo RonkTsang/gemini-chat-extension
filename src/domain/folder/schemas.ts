@@ -8,6 +8,7 @@ import {
 import {
   ROOT_FOLDER_ID,
   BROWSER_SYNC_SCHEMA_VERSION,
+  LEGACY_BROWSER_SYNC_SCHEMA_VERSION,
   type BrowserSyncManifest,
   type FolderAccountData,
   type FolderOrganizationData,
@@ -49,6 +50,8 @@ export const folderMembershipRowSchema = z.object({
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   pinnedOrderKey: orderKeySchema.optional(),
+  addedAt: timestampSchema.optional(),
+  localOnly: z.boolean().optional(),
 })
 
 export const chatReferenceRowSchema = z.object({
@@ -126,7 +129,9 @@ export const folderOrganizationDataSchema = z.object({
   chatReferences: z.array(chatReferenceRowSchema.omit({ accountScopeId: true }).strict()),
 }).strict()
 
-export const folderSyncDataSchema = folderOrganizationDataSchema
+export const folderSyncDataSchema = folderOrganizationDataSchema.extend({
+  memberships: z.array(folderMembershipRowSchema.omit({ accountScopeId: true, localOnly: true }).strict()),
+})
 
 export const folderExportPayloadSchema = z.object({
   schemaVersion: z.literal(1),
@@ -147,7 +152,8 @@ export const browserSyncChunkSchema = z.object({
 
 export const browserSyncManifestSchema = z.object({
   did: folderDeviceIdSchema.optional(),
-  schemaVersion: z.literal(BROWSER_SYNC_SCHEMA_VERSION),
+  schemaVersion: z.union([z.literal(LEGACY_BROWSER_SYNC_SCHEMA_VERSION), z.literal(BROWSER_SYNC_SCHEMA_VERSION)]),
+  capacityLimited: z.boolean().optional(),
   accountScopeId: accountScopeSchema,
   snapshotId: z.string().min(1).max(128),
   baseSnapshotId: z.string().min(1).max(128).optional(),
@@ -155,14 +161,15 @@ export const browserSyncManifestSchema = z.object({
   payloadBytes: z.number().int().positive().max(70 * 1024),
   payloadHash: z.string().regex(/^[a-f0-9]{64}$/),
   settings: folderSyncSettingsSchema,
-}).strict()
+}).strict().refine((manifest) => manifest.schemaVersion === BROWSER_SYNC_SCHEMA_VERSION
+  ? manifest.capacityLimited !== undefined : manifest.capacityLimited === undefined)
 
 export function parseFolderAccountData(value: unknown): FolderAccountData {
   return folderAccountDataSchema.parse(value)
 }
 
 export function parseFolderSyncData(value: unknown): FolderSyncData {
-  return parseFolderOrganizationData(value)
+  return folderSyncDataSchema.parse(value)
 }
 
 export function parseFolderOrganizationData(value: unknown): FolderOrganizationData {

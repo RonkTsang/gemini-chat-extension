@@ -26,9 +26,11 @@ const start = () => {
 const repository = () => new FolderRepositoryImpl({ getDeviceId: async () => 'startup-test' })
 
 it('discovers and restores multiple accounts on background initialization without a content script or sync writes', async () => {
+  storage.perItemBytes = 1_000
   const provider = new BrowserSyncFolderProvider()
   const first = data('First')
-  first.folders.push(...Array.from({ length: 220 }, (_, index) => data(crypto.randomUUID(), `extra-${index}`).folders[0]))
+  const extraFolders = Array.from({ length: 40 }, (_, index) => data(crypto.randomUUID(), `extra-${index}`).folders[0])
+  first.folders.push(...extraFolders)
   await provider.publish(await publication('first', first), async () => undefined)
   expect((storage.values.get(browserSyncManifestKey(scopeA)) as { chunkCount: number }).chunkCount).toBeGreaterThan(1)
   const second = await publication('second', data('Second', 'second-folder'), scopeB)
@@ -39,7 +41,7 @@ it('discovers and restores multiple accounts on background initialization withou
   const repo = repository()
   await vi.waitFor(async () => {
     expect((await repo.listFolders(scopeA)).find((folder) => folder.name === 'First')).toBeDefined()
-    expect(await repo.listFolders(scopeA)).toHaveLength(221)
+    expect(await repo.listFolders(scopeA)).toHaveLength(1 + extraFolders.length)
     expect((await repo.listFolders(scopeB))[0]?.name).toBe('Second')
   })
   expect(await repo.getSettings(scopeB)).toMatchObject(second.settings)

@@ -1,9 +1,10 @@
 import { Separator, VStack } from '@chakra-ui/react'
 import { useSyncExternalStore } from 'react'
 import { HiOutlineTrash, HiOutlineX } from 'react-icons/hi'
-import { LuFolderOutput, LuFolderPen, LuPencil, LuPin, LuPinOff } from 'react-icons/lu'
+import { LuCloudUpload, LuFolderOutput, LuFolderPen, LuPencil, LuPin, LuPinOff } from 'react-icons/lu'
 
 import { folderRuntime } from '@/entrypoints/content/folders/runtime'
+import { toaster } from '@/components/ui/toaster'
 import { tt } from '@/utils/i18n'
 import { AnchoredGeminiMenu, AnchoredGeminiMenuItem } from './AnchoredGeminiMenu'
 
@@ -41,7 +42,15 @@ export function FolderActionMenu() {
     )
   }
 
-  const pinned = Boolean(state.projection?.memberships.find((row) => row.folderId === menu.folderId && row.chatId === menu.chatId)?.pinnedOrderKey)
+  const membership = state.projection?.memberships.find((row) => row.folderId === menu.folderId && row.chatId === menu.chatId)
+  const pinned = Boolean(membership?.pinnedOrderKey)
+  const syncAgain = async () => {
+    folderRuntime.closeMenu()
+    try { await folderRuntime.addMembership(menu.folderId, menu.chatId) }
+    catch (error) {
+      toaster.create({ type: 'error', title: error instanceof Error ? error.message : tt('folders_save_failed', 'Could not complete this action.') })
+    }
+  }
   return (
     <AnchoredGeminiMenu
       anchorElement={menu.anchorElement}
@@ -64,6 +73,11 @@ export function FolderActionMenu() {
         >
           {pinned ? tt('folders_unpin_chat', 'Unpin') : tt('folders_pin_chat', 'Pin')}
         </AnchoredGeminiMenuItem>
+        {membership?.localOnly ? (
+          <AnchoredGeminiMenuItem icon={<LuCloudUpload />} onClick={() => void syncAgain()}>
+            {tt('folders_sync_chat_again', 'Sync this chat again')}
+          </AnchoredGeminiMenuItem>
+        ) : null}
         <Separator my={1} borderColor="border" />
         <AnchoredGeminiMenuItem
           icon={<LuFolderOutput />}
