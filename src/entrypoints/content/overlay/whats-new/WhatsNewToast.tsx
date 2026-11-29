@@ -45,6 +45,7 @@ export function WhatsNewToast({ version, features, onClose }: WhatsNewToastProps
       params: {
         anchor: ABOUT_SUPPORT_ANCHOR,
         animateSupportBorder: true,
+        supportSource: 'whats-new',
       },
     })
     onClose()
