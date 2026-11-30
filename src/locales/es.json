@@ -612,6 +612,14 @@
       "action": "Más información"
     }
   },
+  "supportPrompt": {
+    "title": "¿Te está gustando Gemini Power Kit?",
+    "description": "Lo desarrollo y mantengo por mi cuenta en mi tiempo libre, adaptándolo a cada actualización de Gemini. Si hace tus chats más fluidos, tu apoyo significa mucho.",
+    "supportAction": "Apoyar el proyecto",
+    "dismissAction": "No mostrar más",
+    "footnote": "Solo se muestra una vez",
+    "closeLabel": "Cerrar recordatorio de apoyo"
+  },
   "onboarding": {
     "width": {
       "title": "Lee mejor las respuestas largas",

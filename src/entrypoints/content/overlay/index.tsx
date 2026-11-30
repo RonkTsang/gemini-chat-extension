@@ -10,13 +10,16 @@ import { useSyncColorMode } from "@/hooks/useSyncColorMode"
 import QuickFollowUp from "./quick-follow-up"
 import ExtensionUpdate from "./extension-update"
 import WhatsNew from "./whats-new"
+import SupportPrompt from "./support-prompt"
 import { ThemeBloomOverlay } from '@/components/theme-bloom-overlay'
 import { Onboarding } from './onboarding'
 
 function App() {
   useSyncColorMode()
   const [onboardingFinished, setOnboardingFinished] = useState(false)
+  const [whatsNewShown, setWhatsNewShown] = useState(false)
   const dismissOnboarding = useCallback(() => setOnboardingFinished(true), [])
+  const handleWhatsNewShown = useCallback(() => setWhatsNewShown(true), [])
 
   return (
     <>
@@ -28,7 +31,8 @@ function App() {
       <Toaster />
       <QuickFollowUp />
       <ExtensionUpdate />
-      <WhatsNew onboardingFinished={onboardingFinished} />
+      <WhatsNew onboardingFinished={onboardingFinished} onShown={handleWhatsNewShown} />
+      <SupportPrompt onboardingFinished={onboardingFinished} blockedByWhatsNew={whatsNewShown} />
       <ThemeBloomOverlay />
     </>
   )

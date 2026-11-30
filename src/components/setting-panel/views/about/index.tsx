@@ -17,7 +17,7 @@ import {
   recordSupportAction,
   type SupportActionSource,
   type SupportActionType,
-} from '@/services/featureUsage'
+} from '@/services/supportPolicy'
 import { t } from '@/utils/i18n'
 import { isExtensionContextValid } from '@/utils/contextMonitor'
 import packageJson from '../../../../../package.json'
@@ -88,7 +88,9 @@ export const AboutView: SettingViewComponent<NavigationSection> = ({ route }) =>
   const support = useColorModeValue(supportColors.light, supportColors.dark)
 
   const supportSource: SupportActionSource =
-    route.params?.supportSource === 'whats-new' ? 'whats-new' : 'setting-panel'
+    route.params?.supportSource === 'whats-new' || route.params?.supportSource === 'support-prompt'
+      ? route.params.supportSource
+      : 'setting-panel'
 
   const handleSupportActionClick = (action: SupportActionType) => {
     void recordSupportAction(action, supportSource).catch((error) => {

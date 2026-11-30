@@ -612,6 +612,14 @@
       "action": "詳しく見る"
     }
   },
+  "supportPrompt": {
+    "title": "Gemini Power Kitはいかがですか？",
+    "description": "空き時間にひとりで開発し、Geminiの更新に合わせてメンテナンスしています。チャットが少し快適になっていれば、ご支援がとても励みになります。",
+    "supportAction": "プロジェクトをサポート",
+    "dismissAction": "今後表示しない",
+    "footnote": "表示は一度だけです",
+    "closeLabel": "サポートリマインダーを閉じる"
+  },
   "onboarding": {
     "width": {
       "title": "長い回答を読みやすく",

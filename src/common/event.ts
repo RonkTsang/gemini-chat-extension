@@ -10,6 +10,7 @@ type SettingsOpenSource =
   | 'onboarding'
   | 'theme-floating-panel'
   | 'shortcut'
+  | 'support-prompt'
 
 type SettingsCloseSource =
   | 'run-modal'

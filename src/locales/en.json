@@ -608,6 +608,14 @@
       "action": "Learn more"
     }
   },
+  "supportPrompt": {
+    "title": "Enjoying Gemini Power Kit?",
+    "description": "I build and keep it working through Gemini updates solo in my spare time. If it's made your chats a little smoother, your support means a lot.",
+    "supportAction": "Support the project",
+    "dismissAction": "Don't show again",
+    "footnote": "Only shown once",
+    "closeLabel": "Close support reminder"
+  },
   "onboarding": {
     "width": {
       "title": "Make long answers easier to read",

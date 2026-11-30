@@ -12,6 +12,7 @@ const {
   mockApplyWelcomeGreetingStyle,
   mockClearWelcomeGreetingStyle,
   mockResolveWelcomeGreetingReadabilitySettings,
+  mockTrackSupportFeatureUsage,
 } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockPut: vi.fn(),
@@ -23,6 +24,7 @@ const {
   mockApplyWelcomeGreetingStyle: vi.fn(),
   mockClearWelcomeGreetingStyle: vi.fn(),
   mockResolveWelcomeGreetingReadabilitySettings: vi.fn(),
+  mockTrackSupportFeatureUsage: vi.fn(),
 }))
 
 vi.mock('@/data/db', () => ({
@@ -42,6 +44,10 @@ vi.mock('#imports', () => ({
       setValue: mockSetStored,
     }),
   },
+}))
+
+vi.mock('@/services/supportPolicy', () => ({
+  trackSupportFeatureUsage: mockTrackSupportFeatureUsage,
 }))
 
 vi.mock('./storage', () => ({
@@ -156,6 +162,8 @@ describe('theme background service', () => {
       writable: true,
     })
 
+    mockTrackSupportFeatureUsage.mockReset()
+    mockTrackSupportFeatureUsage.mockResolvedValue(false)
     __resetThemeBackgroundServiceForTests()
     revokeObjectURLMock.mockClear()
   })
@@ -382,6 +390,7 @@ describe('theme background service', () => {
       expect(mockDelete).not.toHaveBeenCalledWith(result.settings.imageRef.assetId)
     }
     expect(mockDelete).toHaveBeenCalledWith('old-asset')
+    expect(mockTrackSupportFeatureUsage).toHaveBeenCalledExactlyOnceWith('theme')
   })
 
   it('lets the storage listener use the displayed preview before upload finishes', async () => {
@@ -411,6 +420,7 @@ describe('theme background service', () => {
     await removeThemeBackground()
 
     expect(revokeObjectURLMock).toHaveBeenCalledExactlyOnceWith(previewUrl)
+    expect(mockTrackSupportFeatureUsage).toHaveBeenCalledExactlyOnceWith('theme')
   })
 
   it('rolls back new asset when persisting settings fails', async () => {

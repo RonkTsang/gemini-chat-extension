@@ -9,6 +9,7 @@ import {
   type QuickFollowPrompt,
 } from '@/domain/quick-follow/types'
 import { quickFollowStore } from '@/stores/quickFollowStore'
+import { trackSupportFeatureUsage } from '@/services/supportPolicy'
 import { t } from '@/utils/i18n'
 import { i18nCache } from '@/utils/i18nCache'
 import { eventBus } from '@/utils/eventbus'
@@ -305,10 +306,17 @@ export function createFollowUpController(
     editorObserver.observe(nextBinding.editor, { childList: true, characterData: true, subtree: true })
   }
 
+  const trackQuickFollowUpSent = () => {
+    void trackSupportFeatureUsage('quickFollowUp').catch((error) => {
+      console.warn('[QuickFollowUp] Failed to track usage:', error)
+    })
+  }
+
   const renderQuery = (query: Element) => {
-    historyAnchors.link(query, currentScope)
+    const newlySubmitted = historyAnchors.link(query, currentScope)
     const dispose = renderHistory(query, i18nCache.get('regardingThis'), { onJumpToSource: jumpToQuoteSource })
     historyDisposers.set(query, dispose)
+    if (newlySubmitted) trackQuickFollowUpSent()
   }
 
   const reconcileAffectedQueries = (records: readonly MutationRecord[]) => {
@@ -425,7 +433,12 @@ export function createFollowUpController(
         return false
       }
       const result = sendMessage(currentBinding.chatWindow)
-      if (!result.success) notice('quickFollow.multiSelection.sendFailed')
+      if (!result.success) {
+        notice('quickFollow.multiSelection.sendFailed')
+      } else {
+        historyAnchors.markCounted()
+        trackQuickFollowUpSent()
+      }
       return result.success
     } finally {
       if (followUpSend === operation) followUpSend = null
@@ -498,6 +511,8 @@ export function createFollowUpController(
       if (!result.success) {
         restoreAfterSendFailure(state)
         notice('quickFollow.multiSelection.sendFailed')
+      } else {
+        trackQuickFollowUpSent()
       }
       return result.success
     } finally {

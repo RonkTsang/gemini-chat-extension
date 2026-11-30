@@ -10,7 +10,13 @@ import { CURRENT_RELEASE_NOTES, type ReleaseNote } from './config'
 import { getLastSeenVersion, setLastSeenVersion, compareVersions } from './storage'
 import { initializeOnboarding } from '../onboarding/storage'
 
-function WhatsNew({ onboardingFinished }: { onboardingFinished: boolean }) {
+function WhatsNew({
+  onboardingFinished,
+  onShown,
+}: {
+  onboardingFinished: boolean
+  onShown?: () => void
+}) {
   const [toast, setToast] = useState<{ version: string; features: ReleaseNote[] } | null>(null)
 
   useEffect(() => {
@@ -31,7 +37,10 @@ function WhatsNew({ onboardingFinished }: { onboardingFinished: boolean }) {
           const features = CURRENT_RELEASE_NOTES.filter(note =>
             !lastVersion || compareVersions(lastVersion, note.introducedInVersion ?? version) < 0,
           )
-          if (features.length > 0) setToast({ version, features })
+          if (features.length > 0) {
+            setToast({ version, features })
+            onShown?.()
+          }
           await setLastSeenVersion(version)
         })
       } catch (error) {
@@ -52,7 +61,7 @@ function WhatsNew({ onboardingFinished }: { onboardingFinished: boolean }) {
       disposed = true
       clearTimeout(timeout)
     }
-  }, [onboardingFinished])
+  }, [onboardingFinished, onShown])
 
   if (!toast) return null
 

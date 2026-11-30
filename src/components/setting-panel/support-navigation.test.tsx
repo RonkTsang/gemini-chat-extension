@@ -5,9 +5,10 @@ import { expect, it, vi } from 'vitest'
 import { EXTERNAL_LINKS } from '@/common/config'
 import { system } from '@/components/ui/system'
 import {
+  __resetSupportPolicyForTests,
   getSupportActionHistory,
   supportActionsStorage,
-} from '@/services/featureUsage'
+} from '@/services/supportPolicy'
 import { navigateToView, setActiveSection } from '@/stores/settingStore'
 import { registerView } from './config'
 import { ContentArea } from './ContentArea'
@@ -106,6 +107,7 @@ it('opens the support card with the appropriate emphasis for keyboard and pointe
 
 it('records Ko-fi and review clicks with the entry source from setting panel and whats new', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  __resetSupportPolicyForTests()
   await supportActionsStorage.setValue({})
   const container = document.createElement('div')
   container.addEventListener('click', (event) => event.preventDefault())

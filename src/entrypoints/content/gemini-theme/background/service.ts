@@ -1,4 +1,5 @@
 import { db } from '@/data/db'
+import { trackSupportFeatureUsage } from '@/services/supportPolicy'
 import {
   applyThemeBackgroundStyle,
   clearThemeBackgroundStyle,
@@ -478,6 +479,10 @@ export async function uploadThemeBackground(
       console.warn('[ThemeBackground] Failed to delete old asset:', error)
     })
   }
+
+  void trackSupportFeatureUsage('theme').catch((error) => {
+    console.warn('[ThemeBackground] Failed to track theme usage:', error)
+  })
 
   return state
 }

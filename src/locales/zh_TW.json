@@ -612,6 +612,14 @@
       "action": "進一步了解"
     }
   },
+  "supportPrompt": {
+    "title": "Gemini Power Kit 用起來還順手嗎？",
+    "description": "我一個人在業餘時間開發並持續維護，讓它跟上每次 Gemini 更新。如果它讓你的對話更順手了一點，你的支持對我意義很大。",
+    "supportAction": "支持專案",
+    "dismissAction": "不再提醒",
+    "footnote": "僅此一次提醒",
+    "closeLabel": "關閉支持提醒"
+  },
   "onboarding": {
     "width": {
       "title": "讓長回答更好讀",

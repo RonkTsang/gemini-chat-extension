@@ -7,6 +7,7 @@ type Snapshot = {
   anchors: Array<QuoteAnchor | undefined>
   baseline: WeakSet<Element>
   expiresAt: number
+  counted: boolean
 }
 
 const RETENTION_MS = 15_000
@@ -31,7 +32,12 @@ export function createHistoryAnchorTracker() {
       anchors: items.map(item => item.anchor ? { ...item.anchor } : undefined),
       baseline: current?.scope === scope ? current.baseline : baselineQueries(chat),
       expiresAt: Infinity,
+      counted: false,
     }
+  }
+
+  const markCounted = () => {
+    if (current) current.counted = true
   }
 
   const retire = () => {
@@ -40,26 +46,29 @@ export function createHistoryAnchorTracker() {
     current = null
   }
 
-  const link = (query: Element, scope: string) => {
+  const link = (query: Element, scope: string): boolean => {
     prune()
     const raw = readRawQuery(query)
     const parsed = raw === null ? null : parseDisplayMessage(raw)
     const key = parsed?.format === 'multi-selection' ? JSON.stringify(parsed.selections) : null
     const existing = linked.get(query)
-    if (existing?.key === key && existing.scope === scope) return
+    if (existing?.key === key && existing.scope === scope) return false
     if (existing) {
       linked.delete(query)
       attachSelectionAnchors(query, [])
     }
-    if (!key) return
+    if (!key) return false
     const candidates = [...recent, ...(current ? [current] : [])].filter(snapshot =>
       snapshot.scope === scope && snapshot.key === key && !snapshot.baseline.has(query))
     // Identical text can come from different sources. Do not guess between them.
     const sources = new Map(candidates.map(snapshot => [JSON.stringify(snapshot.anchors), snapshot]))
-    if (sources.size !== 1) return
+    if (sources.size !== 1) return false
     const snapshot = [...sources.values()][0]
     attachSelectionAnchors(query, snapshot.anchors)
     linked.set(query, snapshot)
+    if (snapshot.counted) return false
+    snapshot.counted = true
+    return true
   }
 
   const migrate = (from: string, to: string, chat: Element | null) => {
@@ -85,5 +94,5 @@ export function createHistoryAnchorTracker() {
     linked = new WeakMap()
   }
 
-  return { update, retire, link, migrate, clear }
+  return { update, markCounted, retire, link, migrate, clear }
 }

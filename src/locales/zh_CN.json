@@ -612,6 +612,14 @@
       "action": "了解更多"
     }
   },
+  "supportPrompt": {
+    "title": "Gemini Power Kit 用得还顺手吗？",
+    "description": "我一个人利用业余时间维护它，持续跟进 Gemini 更新适配。如果它让你的对话更顺手了一点，你的支持对我意义很大。",
+    "supportAction": "支持项目",
+    "dismissAction": "不再提醒",
+    "footnote": "仅此一次提醒",
+    "closeLabel": "关闭支持提醒"
+  },
   "onboarding": {
     "width": {
       "title": "让长回答更好读",

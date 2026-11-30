@@ -25,9 +25,11 @@ const mockEventBus = vi.hoisted(() => {
   }
 })
 const mockBrowser = vi.hoisted(() => ({ storage: { onChanged: { addListener: vi.fn(), removeListener: vi.fn() } } }))
+const mockTrackSupportFeatureUsage = vi.hoisted(() => vi.fn().mockResolvedValue(false))
 
 vi.mock('./cards', () => mockCards)
 vi.mock('@/stores/quickFollowStore', () => ({ quickFollowStore: mockStore }))
+vi.mock('@/services/supportPolicy', () => ({ trackSupportFeatureUsage: mockTrackSupportFeatureUsage }))
 vi.mock('@/utils/eventbus', () => ({ eventBus: mockEventBus }))
 vi.mock('@/utils/i18n', () => ({ t: (key: string) => key }))
 vi.mock('@/utils/i18nCache', () => ({ i18nCache: { preCache: vi.fn(), get: () => '' } }))
@@ -539,6 +541,61 @@ describe('Follow-up controller recovery', () => {
       await expect(pending).resolves.toBe(false)
       expect(send).not.toHaveBeenCalled()
       expect(controller.hasDraftCards()).toBe(false)
+    } finally {
+      controller.stop()
+    }
+  })
+
+  it('tracks quickFollowUp usage once per successful send across custom prompt, programmatic send, and native draft submit', async () => {
+    removeStopButton()
+    const chat = document.querySelector<HTMLElement>('chat-window')!
+    const editor = chat.querySelector<HTMLElement>('.ql-editor')!
+    const controller = createFollowUpController(vi.fn())
+    controller.start()
+    const makeCandidate = (id: string, text: string) => ({
+      text,
+      scope: 'conversation-1',
+      position: { clientX: 40, clientY: 50 },
+      anchor: {
+        quoteId: id,
+        conversationId: 'conversation-1',
+        sourceMessageId: `m-${id}`,
+        selectedText: text,
+        startOffset: 0,
+        endOffset: text.length,
+        prefix: '',
+        suffix: '',
+      },
+    })
+
+    try {
+      // 1. Custom prompt send
+      await expect(controller.runPrompt(prompt, makeCandidate('q1', 'first quote'))).resolves.toBe(true)
+      expect(mockTrackSupportFeatureUsage).toHaveBeenCalledTimes(1)
+      expect(mockTrackSupportFeatureUsage).toHaveBeenLastCalledWith('quickFollowUp')
+
+      // 2. Programmatic follow-up send should not double-count when Gemini renders the submitted query
+      const item2 = makeCandidate('q2', 'second quote')
+      controller.add(item2)
+      await expect(controller.requestSend()).resolves.toBe(true)
+      expect(mockTrackSupportFeatureUsage).toHaveBeenCalledTimes(2)
+      clearEditor(editor)
+      addSubmittedQuery(chat, serializeMessage([{
+        id: 'q2', revision: 1, selectedText: 'second quote', comment: '', anchor: item2.anchor,
+      }], ''))
+      await flushObservers()
+      expect(mockTrackSupportFeatureUsage).toHaveBeenCalledTimes(2)
+
+      // 3. Native submit of a multi-selection draft card tracks once when the submitted query appears
+      const item3 = makeCandidate('q3', 'third quote')
+      controller.add(item3)
+      controller.addComment('q3')
+      clearEditor(editor)
+      addSubmittedQuery(chat, serializeMessage([{
+        id: 'q3', revision: 2, selectedText: 'third quote', comment: '', anchor: item3.anchor,
+      }], 'explain this'))
+      await flushObservers()
+      expect(mockTrackSupportFeatureUsage).toHaveBeenCalledTimes(3)
     } finally {
       controller.stop()
     }
