@@ -49,7 +49,8 @@ describe('quick follow-up cards', () => {
 
     expect(query.querySelectorAll('.gpk-follow-history .gpk-follow-card')).toHaveLength(1)
     expect(query.querySelector('.gpk-follow-card-selected')?.textContent).toBe(source)
-    expect(query.querySelector('.gpk-follow-history-request')?.textContent).toBe(request)
+    if (format === 'legacy') expect(query.querySelector('.gpk-follow-history-request')?.textContent).toBe(request)
+    else expect(lines.at(-1)?.style.display).toBe('')
     expect(getOutlineSummary(query, '特指这段内容').selectionCount).toBe(1)
     expect(readRawQuery(query)).toBe(originalRaw)
     const view = query.querySelector('.gpk-follow-history')
@@ -85,7 +86,36 @@ describe('quick follow-up cards', () => {
     expect(readRawQuery(query)).toBe(raw)
   })
 
-  it('preserves multiline selections, escaped comments and request indentation while trimming outer blank lines for display', () => {
+  it('places cards before the native paragraphs and numbered list in a rich request', () => {
+    const query = makeQuery(serializeMessage([item('history')], 'List introduction:'))
+    const text = query.querySelector('.query-text')!
+    const quotedRow = [...text.children].find(row => row.textContent?.startsWith('> '))!
+    const quote = document.createElement('span')
+    quote.textContent = quotedRow.textContent
+    quotedRow.replaceChildren(quote, '\n  ')
+    const introduction = text.lastElementChild as HTMLElement
+    const list = document.createElement('ol')
+    list.className = 'query-numbered-list'
+    list.innerHTML = '<li>First item</li><li>Second item</li>'
+    const trailing = document.createElement('p')
+    trailing.className = 'query-text-line'
+    trailing.textContent = '## My request:'
+    text.append(list, trailing)
+    const original = text.innerHTML
+
+    const dispose = renderHistory(query, '')
+    const view = text.querySelector('.gpk-follow-history')
+    expect(view?.querySelector('.gpk-follow-card-selected')?.textContent).toBe('Source text history')
+    expect([...text.children].filter(node => (node as HTMLElement).style.display !== 'none'))
+      .toEqual([view, introduction, list, trailing])
+    expect(text.querySelector('ol')?.outerHTML).toBe('<ol class="query-numbered-list"><li>First item</li><li>Second item</li></ol>')
+    renderHistory(query, '')
+    expect(text.querySelector('.gpk-follow-history')).toBe(view)
+    dispose()
+    expect(text.innerHTML).toBe(original)
+  })
+
+  it('preserves multiline selections, escaped comments and native request indentation', () => {
     const selections = [
       { ...item('one'), selectedText: '  indented source  \n\nlast line', comment: '## Selection 2\n\\literal\n\n' },
       { ...item('two'), comment: '' },
@@ -103,8 +133,8 @@ describe('quick follow-up cards', () => {
     expect([...query.querySelectorAll('.gpk-follow-card-selected')].map(node => node.textContent))
       .toEqual(selections.map(selection => selection.selectedText))
     expect(query.querySelector('.gpk-follow-card-comment')?.textContent).toBe(selections[0].comment)
-    expect(query.querySelector('.gpk-follow-history-request')?.textContent)
-      .toBe('  indented request  \n\n## Selection 8\n## My request:  ')
+    const visibleRows = [...query.querySelectorAll<HTMLElement>('p.query-text-line')].filter(row => row.style.display !== 'none')
+    expect(visibleRows.map(row => row.textContent)).toEqual(request.split('\n').map(text => text ? ` ${text} ` : ''))
     expect(query.getAttribute('data-question-text')).toBe(request)
     expect(readRawQuery(query)).toBe(raw)
     dispose()
@@ -132,7 +162,9 @@ describe('quick follow-up cards', () => {
     const dispose = renderHistory(query, '')
     expect(query.querySelector('.gpk-follow-card-comment-label')).toBeNull()
     expect(query.querySelector('.gpk-follow-card-has-comment')).toBeNull()
-    expect(query.querySelector('.gpk-follow-history-request')?.textContent).toBe('request')
+    const request = query.querySelector<HTMLElement>('p:last-of-type')
+    expect(request?.textContent).toBe('request')
+    expect(request?.style.display).toBe('')
     expect(readRawQuery(query)).toBe(raw)
     dispose()
   })
@@ -276,7 +308,9 @@ describe('quick follow-up cards', () => {
       quoteText: 'Source text history',
       selectionCount: 1,
     })
-    expect(Array.from(query.querySelectorAll('.query-text-line')).every(line => (line as HTMLElement).style.display === 'none')).toBe(true)
+    const rows = [...query.querySelectorAll<HTMLElement>('p.query-text-line')]
+    expect(rows.slice(0, -1).every(row => row.style.display === 'none')).toBe(true)
+    expect(rows.at(-1)?.style.display).toBe('')
     dispose()
     expect(query.querySelector('.gpk-follow-history')).toBeNull()
     expect(Array.from(query.querySelectorAll('.query-text-line')).every(line => (line as HTMLElement).style.display !== 'none')).toBe(true)

@@ -148,21 +148,21 @@ describe('Follow-up editor DOM adapter', () => {
     binding.editor.addEventListener('input', input)
 
     expect(readRequest(binding.editor)).toBe(originalRequest)
-    expect(writePrefix(binding.editor, selections)).toBe(true)
+    writePrefix(binding.editor, selections)
     expect(readRequest(binding.editor)).toBe(originalRequest)
     expect([...binding.editor.children].map(node => node.getAttribute('data-gpk-follow-sentinel')).filter(Boolean))
       .toEqual(['selection-a', 'selection-b'])
     expect(binding.editor.querySelector('[data-gpk-follow-prefix]')?.textContent).toBe(serializePrefix(selections))
 
     const updated = [selections[1], { ...selections[0], comment: 'updated comment', revision: 2 }]
-    expect(writePrefix(binding.editor, updated)).toBe(true)
+    writePrefix(binding.editor, updated)
     expect(readRequest(binding.editor)).toBe(originalRequest)
     expect([...binding.editor.children].map(node => node.getAttribute('data-gpk-follow-sentinel')).filter(Boolean))
       .toEqual(['selection-b', 'selection-a'])
     expect(binding.editor.querySelectorAll('[data-gpk-follow-prefix]')).toHaveLength(1)
     expect(binding.editor.querySelectorAll('[data-gpk-follow-sentinel]')).toHaveLength(2)
 
-    expect(writePrefix(binding.editor, [])).toBe(true)
+    writePrefix(binding.editor, [])
     expect(readRequest(binding.editor)).toBe(originalRequest)
     expect(binding.editor.querySelector('[data-gpk-follow-prefix]')).toBeNull()
     expect(binding.editor.querySelector('[data-gpk-follow-request]')).toBeNull()
@@ -222,21 +222,23 @@ describe('Follow-up editor DOM adapter', () => {
     expect(readRequest(binding.editor)).toBe('added one\nadded two')
   })
 
-  it('rejects rich editor content without changing it or inserting Follow-up nodes', () => {
+  it('maintains Follow-up nodes alongside native rich content', () => {
     removeStopButton()
-    const binding = resolveInput()!
-    const paragraph = binding.editor.querySelector('p')!
-    const richText = document.createElement('span')
-    richText.textContent = 'formatted'
-    paragraph.append(richText)
-    const originalHTML = binding.editor.innerHTML
+    const { editor } = resolveInput()!
+    editor.innerHTML = '<ol start="3"><li>first</li></ol><p><strong>middle</strong></p><ul><li>last</li></ul>'
+    const originalHTML = editor.innerHTML
+    const nativeNodes = [...editor.children]
 
-    expect(readRequest(binding.editor)).toBeNull()
-    expect(writePrefix(binding.editor, selections)).toBe(false)
-    expect(appendRequestText(binding.editor, 'additional text')).toBe(false)
-    expect(binding.editor.innerHTML).toBe(originalHTML)
-    expect(binding.editor.querySelector('[data-gpk-follow-prefix]')).toBeNull()
-    expect(binding.editor.querySelector('[data-gpk-follow-sentinel]')).toBeNull()
+    expect(readRequest(editor)).toBeNull()
+    expect(appendRequestText(editor, 'additional text')).toBe(false)
+    writePrefix(editor, selections)
+    writePrefix(editor, [{ ...selections[1], comment: 'edited comment' }])
+    expect(editor.querySelector('[data-gpk-follow-request]')?.nextSibling).toBe(nativeNodes[0])
+    expect(editor.querySelector('[data-gpk-follow-prefix]')?.textContent).toContain('edited comment')
+    expect(editor.querySelectorAll('[data-gpk-follow-sentinel]')).toHaveLength(1)
+    writePrefix(editor, [])
+    expect(editor.innerHTML).toBe(originalHTML)
+    nativeNodes.forEach((node, index) => expect(editor.children[index]).toBe(node))
   })
 
   it('reads history rows and keeps source anchors in extension-owned memory', () => {

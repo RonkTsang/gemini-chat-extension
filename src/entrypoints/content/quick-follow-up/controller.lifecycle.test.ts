@@ -782,7 +782,7 @@ describe('Follow-up lifecycle regressions', () => {
     }))
   })
 
-  it('keeps edits open on a failed Save and allows saving an empty comment', () => {
+  it('saves an empty comment alongside newly formatted request content', () => {
     const change = vi.fn()
     controller.stop()
     controller = createFollowUpController(change)
@@ -795,16 +795,12 @@ describe('Follow-up lifecycle regressions', () => {
     controller.changeQuickComment('a', '')
     const editor = resolveInput()!.editor
     const paragraph = editor.querySelector('p:not([data-gpk-follow-prefix]):not([data-gpk-follow-sentinel]):not([data-gpk-follow-request])')!
-    const original = paragraph.innerHTML
-    paragraph.appendChild(document.createElement('img'))
+    const image = paragraph.appendChild(document.createElement('img'))
     change.mockClear()
-    expect(controller.addComment('a')).toBe(false)
-    expect(change).not.toHaveBeenCalled()
-    expect(document.querySelector('.gpk-follow-card-comment')?.textContent).toBe('saved comment')
-    paragraph.innerHTML = original
     expect(controller.addComment('a')).toBe(true)
     expect(change).toHaveBeenLastCalledWith({ mode: 'closed' })
     expect(document.querySelector('.gpk-follow-card-comment')).toBeNull()
+    expect(image.parentElement).toBe(paragraph)
   })
 
   it('allows an explicit retry after an unconfirmed ordinary send without automatically resending', async () => {

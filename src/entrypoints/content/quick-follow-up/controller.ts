@@ -20,6 +20,7 @@ import {
   appendRequestText,
   captureCandidate,
   captureEditorDraft,
+  captureRequestMatch,
   focusRequestEditor,
   hasEditorDraft,
   hideNativeAskMenu,
@@ -163,8 +164,6 @@ export function createFollowUpController(
     backup = null
   }
 
-  const dismissNotice = (key: string) => notice(key)
-
   const resolveCurrentBinding = (): EditorBinding | null => chatWindow ? resolveEditor(chatWindow) : null
   const isCurrentBinding = (candidate: EditorBinding | null): candidate is EditorBinding => {
     if (!candidate || !candidate.editor.isConnected || !candidate.chatWindow.isConnected) return false
@@ -266,9 +265,7 @@ export function createFollowUpController(
     binding = nextBinding
     expandedRowHeight = 0
     mountCards(nextBinding, selectionDisplayMode === 'compact' ? 'compact' : 'cards')
-    if (enabled && items.length && !writePrefix(nextBinding.editor, items)) {
-      dismissNotice('quickFollow.multiSelection.updateFailed')
-    }
+    if (enabled && items.length) writePrefix(nextBinding.editor, items)
     syncCards()
     observeDraftLayout(nextBinding)
     if (backup?.scope === currentScope && backup.editor !== nextBinding.editor) {
@@ -286,7 +283,7 @@ export function createFollowUpController(
         historyAnchors.retire()
         items = next
         syncCards()
-        if (!writePrefix(nextBinding.editor, items)) dismissNotice('quickFollow.multiSelection.updateFailed')
+        writePrefix(nextBinding.editor, items)
       } else {
         syncRequestHeading(nextBinding.editor, items.length > 0)
       }
@@ -405,17 +402,14 @@ export function createFollowUpController(
   const sendFollowUp = async (): Promise<boolean> => {
     const currentBinding = resolveCurrentBinding()
     if (!started || !enabled || !currentBinding || !items.length || promptSend || followUpSend) return false
-    const request = readRequest(currentBinding.editor)
-    if (request === null || !writePrefix(currentBinding.editor, items)) {
-      notice('quickFollow.multiSelection.updateFailed')
-      return false
-    }
+    writePrefix(currentBinding.editor, items)
+    const requestMatches = captureRequestMatch(currentBinding.editor)
     const scope = currentScope
     const draft = items
     const operation = {}
     followUpSend = operation
     const valid = () => followUpSend === operation && currentScope === scope && !isBusy()
-      && items === draft && readRequest(currentBinding.editor) === request
+      && items === draft && requestMatches()
     closeActiveFollowUpPopovers()
     try {
       currentBinding.editor.dispatchEvent(new Event('input', { bubbles: true }))
@@ -481,7 +475,8 @@ export function createFollowUpController(
     const valid = () => promptSend === operation && currentScope === scope && !items.length
       && readRequest(editor) === request
     try {
-      if (!writePrefix(editor, []) || !replaceRequestText(editor, request)) {
+      writePrefix(editor, [])
+      if (!replaceRequestText(editor, request)) {
         notice('quickFollow.multiSelection.sendFailed')
         return false
       }
@@ -725,10 +720,6 @@ export function createFollowUpController(
       notice('quickFollow.multiSelection.maxSelections')
       return null
     }
-    const request = readRequest(liveBinding.editor)
-    if (request === null) {
-      return reject('unsupported_editor_content')
-    }
     const item: SelectionItem = {
       id: candidate.anchor.quoteId,
       revision: 1,
@@ -738,7 +729,7 @@ export function createFollowUpController(
       anchor: candidate.anchor,
     }
     const next = [...items, item]
-    if (!writePrefix(liveBinding.editor, next)) return reject('prefix_write_failed')
+    writePrefix(liveBinding.editor, next)
     items = next
     syncCards()
     logDevEvent('info', '[QuickFollowUp]', 'selection.add.completed', { selectionCount: items.length })
@@ -750,13 +741,8 @@ export function createFollowUpController(
     if (!isCurrentBinding(binding)) return false
     const index = items.findIndex(item => item.id === id)
     if (index < 0) return false
-    const previous = items
     const updated = items.map(item => item.id === id ? next(item) : item)
-    if (!writePrefix(binding.editor, updated)) {
-      writePrefix(binding.editor, previous)
-      notice('quickFollow.multiSelection.updateFailed')
-      return false
-    }
+    writePrefix(binding.editor, updated)
     items = updated
     syncCards()
     return true
@@ -827,14 +813,9 @@ export function createFollowUpController(
 
   const remove = (id: string): boolean => {
     if (!isCurrentBinding(binding)) return false
-    const previous = items
     const next = items.filter(item => item.id !== id)
-    if (next.length === previous.length) return false
-    if (!writePrefix(binding.editor, next)) {
-      writePrefix(binding.editor, previous)
-      notice('quickFollow.multiSelection.updateFailed')
-      return false
-    }
+    if (next.length === items.length) return false
+    writePrefix(binding.editor, next)
     items = next
     syncCards()
     if (currentUI.mode === 'comment' && currentUI.selectionId === id) setUI({ mode: 'closed' })

@@ -128,6 +128,15 @@ export function hasEditorDraft(editor: HTMLElement): boolean {
   return request === null || request.trim().length > 0
 }
 
+export function captureRequestMatch(editor: HTMLElement): () => boolean {
+  const requestNodes = () => [...editor.childNodes].filter(node => !isOwnedNode(node))
+  const snapshot = requestNodes().map(node => node.cloneNode(true))
+  return () => {
+    const current = requestNodes()
+    return current.length === snapshot.length && current.every((node, index) => node.isEqualNode(snapshot[index]))
+  }
+}
+
 function makeHiddenNode(text: string, attribute: 'data-gpk-follow-prefix' | 'data-gpk-follow-request' | 'data-gpk-follow-sentinel'): HTMLParagraphElement {
   const node = document.createElement('p')
   node.setAttribute(attribute, '')
@@ -142,20 +151,16 @@ function makeHiddenNode(text: string, attribute: 'data-gpk-follow-prefix' | 'dat
 
 export function syncRequestHeading(editor: HTMLElement, hasSelections: boolean): void {
   const heading = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-request'))
-  const request = readRequest(editor)
-  if (!hasSelections || request !== null && !request.trim()) {
+  if (!hasSelections || !hasEditorDraft(editor)) {
     heading?.remove()
     return
   }
-  if (request === null) return
-  // The paragraph boundary supplies the single newline before the visible request.
   const node = heading ?? makeHiddenNode(REQUEST_HEADER, 'data-gpk-follow-request')
-  const firstRequestNode = [...editor.children].find(child => !isOwnedNode(child)) ?? null
+  const firstRequestNode = [...editor.childNodes].find(child => !isOwnedNode(child)) ?? null
   if (node.nextSibling !== firstRequestNode || node.parentNode !== editor) editor.insertBefore(node, firstRequestNode)
 }
 
-export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]): boolean {
-  const request = readRequest(editor)
+export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]): void {
   const existingPrefix = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-prefix')) as HTMLElement | undefined
   const existingSentinels = new Map([...editor.children]
     .filter(node => node.hasAttribute('data-gpk-follow-sentinel'))
@@ -164,9 +169,8 @@ export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]
     existingPrefix?.remove()
     existingSentinels.forEach(node => node.remove())
     syncRequestHeading(editor, false)
-    return request === null || readRequest(editor) === request
+    return
   }
-  if (request === null) return false
   const prefix = serializePrefix(items)
 
   if (existingPrefix) {
@@ -183,7 +187,8 @@ export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]
     existingSentinels.set(item.id, sentinel)
   }
   syncRequestHeading(editor, true)
-  const firstRequestNode = [...editor.children].find(child => child.hasAttribute('data-gpk-follow-request') || !isOwnedNode(child)) ?? null
+  const firstRequestNode = [...editor.childNodes].find(child => !isOwnedNode(child)
+    || child instanceof Element && child.hasAttribute('data-gpk-follow-request')) ?? null
   let nextNode: Node | null = firstRequestNode
   for (const item of [...items].reverse()) {
     const sentinel = existingSentinels.get(item.id)
@@ -191,7 +196,6 @@ export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]
     if (sentinel.nextSibling !== nextNode) editor.insertBefore(sentinel, nextNode)
     nextNode = sentinel
   }
-  return readRequest(editor) === request
 }
 
 export function appendRequestText(editor: HTMLElement, text: string): boolean {
@@ -313,9 +317,13 @@ function readQueryLineText(line: HTMLElement): string {
   return nodes.map((node, index) => {
     if (node.nodeType === Node.COMMENT_NODE) return ''
     const text = node.textContent ?? ''
+    const isText = node.nodeType === Node.TEXT_NODE
+    // Indentation outside an inline wrapper is not part of the displayed line.
+    if (isText && line.childElementCount > 0 && (index === 0 || index === nodes.length - 1)
+      && text.includes('\n') && !text.trim()) return ''
     // Gemini's observed interpolation template adds one space on each side,
     // between two comment anchors. Remove only that envelope, not user whitespace.
-    const isInterpolation = node.nodeType === Node.TEXT_NODE
+    const isInterpolation = isText
       && nodes[index - 2]?.nodeType === Node.COMMENT_NODE
       && nodes[index - 1]?.nodeType === Node.COMMENT_NODE
       && nodes[index + 1]?.nodeType === Node.COMMENT_NODE
@@ -642,6 +650,13 @@ export function resolveQueryText(userQuery: Element): HTMLElement | null {
 
 export function readQueryLines(userQuery: Element): HTMLElement[] {
   return [...(resolveQueryText(userQuery)?.querySelectorAll<HTMLElement>('p.query-text-line') ?? [])]
+}
+
+export function resolveHistoryRequestHeading(queryText: HTMLElement, lines: readonly HTMLElement[]): number {
+  const index = lines.findIndex(line => line.parentElement === queryText && readQueryLineText(line) === REQUEST_HEADER)
+  if (index < 0) return -1
+  // Only a contiguous run of native paragraph rows can be replaced in place.
+  return lines.slice(0, index).every((line, offset) => line.nextElementSibling === lines[offset + 1]) ? index : -1
 }
 
 export function baselineQueries(chatWindow: Element): WeakSet<Element> {
