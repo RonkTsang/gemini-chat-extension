@@ -2,7 +2,7 @@ import tippy, { type Instance } from 'tippy.js'
 
 import { t } from '@/utils/i18n'
 import { mountCompactDraftCards } from './compact-draft-cards'
-import { hasQuoteAnchor, readQueryLines, readRawQuery, resolveQueryText } from './dom'
+import { hasQuoteAnchor, readQueryLines, readRawQuery, resolveHistoryRequestHeading, resolveQueryText } from './dom'
 import { effectiveComment, parseDisplayMessage, type SelectionItem } from './protocol'
 
 const I18N = 'quickFollow.multiSelection'
@@ -366,32 +366,32 @@ export function renderHistory(
   callbacks: { onOutlineUpdate?: () => void; onJumpToSource?: (query: Element, selectionIndex: number) => void } = {}
 ): () => void {
   const existing = historyStates.get(userQuery)
-  const currentQueryText = resolveQueryText(userQuery)
-  const currentRaw = readRawQuery(userQuery)
-  const currentParsed = currentRaw === null ? null : parseDisplayMessage(currentRaw, legacyPrefix)
-  const anchorStateMatches = Boolean(currentParsed && existing && callbacks.onJumpToSource)
-    && currentParsed!.selections.every((_, index) => {
-      const hadJumpAction = Boolean(existing?.view.querySelector(`[data-follow-index="${index}"] [data-follow-jump]`))
-      return hadJumpAction === hasQuoteAnchor(userQuery, index)
-    })
+  const queryText = resolveQueryText(userQuery)
+  const raw = readRawQuery(userQuery)
+  const parsed = raw === null ? null : parseDisplayMessage(raw, legacyPrefix)
+  const rows = readQueryLines(userQuery)
+  const headingIndex = queryText && parsed?.format === 'multi-selection'
+    ? resolveHistoryRequestHeading(queryText, rows) : -1
+  const heading = rows[headingIndex] ?? null
+  const lines = heading ? rows.slice(0, headingIndex + 1) : rows
   if (
-    existing
+    existing && parsed
     && existing.view.isConnected
-    && existing.queryText === currentQueryText
-    && existing.raw === currentRaw
-    && (!callbacks.onJumpToSource || anchorStateMatches)
+    && existing.queryText === queryText
+    && existing.raw === raw
+    && existing.lines.length === lines.length
+    && existing.lines.every((line, index) => line === lines[index])
+    && (!callbacks.onJumpToSource || parsed.selections.every((_, index) => {
+      const hadJumpAction = Boolean(existing.view.querySelector(`[data-follow-index="${index}"] [data-follow-jump]`))
+      return hadJumpAction === hasQuoteAnchor(userQuery, index)
+    }))
   ) {
     return () => {
       if (historyStates.get(userQuery) === existing) disposeHistoryState(userQuery, existing)
     }
   }
   if (existing) disposeHistoryState(userQuery, existing)
-  const queryText = resolveQueryText(userQuery)
-  const lines = readQueryLines(userQuery)
-  const raw = readRawQuery(userQuery)
-  if (!queryText || raw === null) return () => undefined
-  const parsed = parseDisplayMessage(raw, legacyPrefix)
-  if (!parsed) return () => undefined
+  if (!queryText || raw === null || !parsed) return () => undefined
 
   const view = document.createElement('div')
   view.className = HISTORY_VIEW_CLASS
@@ -440,17 +440,21 @@ export function renderHistory(
     historyTooltips.push(instance)
   })
   view.appendChild(list)
-  const request = document.createElement('div')
-  request.className = 'gpk-follow-history-request'
-  const displayRequest = trimOuterBlankLines(parsed.request)
-  request.textContent = displayRequest
-  if (displayRequest) view.appendChild(request)
+  if (!heading) {
+    const displayRequest = trimOuterBlankLines(parsed.request)
+    if (displayRequest) {
+      const request = document.createElement('div')
+      request.className = 'gpk-follow-history-request'
+      request.textContent = displayRequest
+      view.appendChild(request)
+    }
+  }
 
   const displays = lines.map(line => line.style.display)
   const attributeNames = ['data-gpk-follow-history', 'data-is-quote', 'data-quote-text', 'data-question-text']
   const priorAttributes = Object.fromEntries(attributeNames.map(name => [name, userQuery.getAttribute(name)]))
   lines.forEach(line => { line.style.display = 'none' })
-  queryText.appendChild(view)
+  queryText.insertBefore(view, heading ? lines[0] : null)
   const state: HistoryState = { queryText, lines, displays, raw, view, tooltip: historyTooltips, priorAttributes }
   historyStates.set(userQuery, state)
   userQuery.setAttribute('data-gpk-follow-history', 'true')
