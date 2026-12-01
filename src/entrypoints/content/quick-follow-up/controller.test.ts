@@ -543,4 +543,34 @@ describe('Follow-up controller recovery', () => {
       controller.stop()
     }
   })
+
+  it.each([false, true])('checks a rich draft before a queued send (format changed: %s)', async formatChanged => {
+    removeSubmitButton()
+    const { editor, sendButton } = resolveInput()!
+    editor.innerHTML = '<p>Request:</p><ol start="3"><li>Numbered item</li></ol>'
+    const list = editor.querySelector('ol')!
+    const controller = createFollowUpController(vi.fn())
+    controller.start()
+    const send = vi.fn()
+    sendButton!.addEventListener('click', send)
+    try {
+      const id = controller.add({
+        text: 'quoted source', scope: 'conversation-1', position: { clientX: 40, clientY: 50 },
+        anchor: { quoteId: 'q', conversationId: 'conversation-1', sourceMessageId: 'm',
+          selectedText: 'quoted source', startOffset: 0, endOffset: 13, prefix: '', suffix: '' },
+      })
+      expect(id).toBe('q')
+      expect(controller.changeQuickComment(id!, 'Comment')).toBe(true)
+
+      const pending = controller.requestSend()
+      if (formatChanged) list.start = 4
+      sendButton!.classList.replace('stop', 'submit')
+      await expect(pending).resolves.toBe(!formatChanged)
+      expect(send).toHaveBeenCalledTimes(formatChanged ? 0 : 1)
+      expect(controller.hasDraftCards()).toBe(true)
+      expect(editor.querySelector('ol')).toBe(list)
+    } finally {
+      controller.stop()
+    }
+  })
 })
