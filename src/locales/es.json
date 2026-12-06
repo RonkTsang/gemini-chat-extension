@@ -71,7 +71,9 @@
     "confirmDelete": "¿Eliminar los $1 chats seleccionados? No se puede deshacer.",
     "loadFailed": "No se pudieron cargar algunos chats. Puedes volver a seleccionarlos o recargar Gemini.",
     "deleteFailed": "Error al eliminar",
-    "deleteFailedDescription": "No se pudieron eliminar los chats seleccionados."
+    "deleteFailedDescription": "No se pudieron eliminar los chats seleccionados.",
+    "deleteUnconfirmed": "No se pudo confirmar la eliminación",
+    "deleteUnconfirmedDescription": "Se confirmaron $1 de $2 eliminaciones. Revisa el historial de chats antes de volver a intentarlo."
   },
   "quickFollow": {
     "more": "Más",

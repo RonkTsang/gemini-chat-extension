@@ -12,6 +12,7 @@ import ExtensionUpdate from "./extension-update"
 import WhatsNew from "./whats-new"
 import { ThemeBloomOverlay } from '@/components/theme-bloom-overlay'
 import { Onboarding } from './onboarding'
+import { BulkDeleteConfirmation } from '../bulk-delete'
 
 function App() {
   useSyncColorMode()
@@ -25,6 +26,7 @@ function App() {
       {!onboardingFinished && <Onboarding onDismiss={dismissOnboarding} />}
       <ThemeFloatingPanel />
       <ChatSettingsPanel />
+      <BulkDeleteConfirmation />
       <Toaster />
       <QuickFollowUp />
       <ExtensionUpdate />

@@ -71,7 +71,9 @@
     "confirmDelete": "Excluir $1 chats selecionados? Isso não pode ser desfeito.",
     "loadFailed": "Não foi possível carregar alguns chats. Você pode selecioná-los novamente ou recarregar o Gemini.",
     "deleteFailed": "Falha ao excluir",
-    "deleteFailedDescription": "Não foi possível excluir os chats selecionados."
+    "deleteFailedDescription": "Não foi possível excluir os chats selecionados.",
+    "deleteUnconfirmed": "Não foi possível confirmar a exclusão",
+    "deleteUnconfirmedDescription": "$1 de $2 exclusões confirmadas. Confira o histórico de conversas antes de tentar novamente."
   },
   "quickFollow": {
     "more": "Mais",

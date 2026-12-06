@@ -71,7 +71,9 @@
     "confirmDelete": "要刪除 $1 個已選取的聊天嗎？此操作無法復原。",
     "loadFailed": "部分對話無法載入。你可以再次選取或重新載入 Gemini。",
     "deleteFailed": "刪除失敗",
-    "deleteFailedDescription": "無法刪除所選對話。"
+    "deleteFailedDescription": "無法刪除所選對話。",
+    "deleteUnconfirmed": "無法確認刪除結果",
+    "deleteUnconfirmedDescription": "已確認刪除 $1/$2 個對話。請先檢查聊天記錄，再決定是否重試。"
   },
   "quickFollow": {
     "more": "更多",

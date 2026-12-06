@@ -60,6 +60,7 @@ const EXCLUDED_APP_PATHS = new Set(['activity', 'apikey', 'extensions', 'gems', 
 
 export interface ChatRow {
   key: string
+  chatId: string
   row: HTMLElement
   link: HTMLAnchorElement
   checkbox?: HTMLInputElement
@@ -162,7 +163,7 @@ export function ensureBulkMenu(
     onExcludePinnedChange?: (excludePinned: boolean) => void
     onDeselectPinned: () => void
     onDeselectAll: () => void
-    onDelete: () => void
+    onDelete: (trigger: HTMLButtonElement) => void
   },
 ): HTMLElement {
   const existing = findBulkMenu(header)
@@ -242,7 +243,7 @@ export function ensureBulkMenu(
   submit.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    handlers.onDelete()
+    handlers.onDelete(submit)
   })
 
   const actionRow = document.createElement('div')
@@ -407,31 +408,24 @@ export function shouldIgnoreBulkDeleteMutations(mutations: MutationRecord[]): bo
   return mutations.length > 0 && mutations.every(isBulkDeleteOwnedMutation)
 }
 
-function isValidConversationHref(href: string | null): boolean {
+function parseConversationHref(href: string | null): Pick<ChatRow, 'key' | 'chatId'> | null {
   if (!href) {
-    return false
+    return null
   }
 
   try {
     const url = new URL(href, window.location.origin)
-    if (url.origin !== window.location.origin) {
-      return false
+    if (url.origin === 'null' || url.origin !== window.location.origin) {
+      return null
     }
-    const [section, conversationId] = url.pathname.split('/').filter(Boolean)
-    return section === 'app'
-      && Boolean(conversationId)
-      && !EXCLUDED_APP_PATHS.has(conversationId.toLowerCase())
-      && /^[a-z0-9_-]{8,}$/i.test(conversationId)
+    const chatId = /^\/app\/([a-zA-Z0-9_-]{8,})$/.exec(url.pathname)?.[1]
+    if (!chatId || EXCLUDED_APP_PATHS.has(chatId.toLowerCase())) {
+      return null
+    }
+    return { key: url.pathname, chatId }
   } catch {
-    return false
-  }
-}
-
-function getConversationKey(link: HTMLAnchorElement): string | null {
-  if (!isValidConversationHref(link.getAttribute('href'))) {
     return null
   }
-  return new URL(link.getAttribute('href') ?? '', window.location.origin).pathname
 }
 
 function findRowForLink(link: HTMLAnchorElement): HTMLElement {
@@ -446,7 +440,8 @@ function findRowForLink(link: HTMLAnchorElement): HTMLElement {
     if (element.matches('conversations-list, chat-history, .chat-history, .chat-history-scroll-container, bard-sidenav-content, side-navigation-v2, side-navigation-content')) {
       break
     }
-    const links = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]')).filter(item => isValidConversationHref(item.getAttribute('href')))
+    const links = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]'))
+      .filter(item => parseConversationHref(item.getAttribute('href')))
     if (links.length === 1) {
       candidate = element
     }
@@ -461,26 +456,24 @@ export function getChatRows(root: ParentNode = document): ChatRow[] {
   const seen = new Set<string>()
 
   const links = CHAT_LINK_SELECTORS.flatMap((selector) => Array.from(root.querySelectorAll<HTMLAnchorElement>(selector)))
-  document.querySelectorAll<HTMLAnchorElement>('a[href^="/app/"]').forEach(link => links.push(link))
-
   links.forEach((link) => {
     if (link.closest(`[${MENU_ATTR}], [${ENTRY_SPACER_ATTR}]`)) {
       return
     }
 
-    const key = getConversationKey(link)
-    if (!key || seen.has(key)) {
+    const conversation = parseConversationHref(link.getAttribute('href'))
+    if (!conversation || seen.has(conversation.key)) {
       return
     }
 
-    seen.add(key)
+    seen.add(conversation.key)
     const row = findRowForLink(link)
     rows.push({
-      key,
+      ...conversation,
       row,
       link,
       checkbox: Array.from(row.querySelectorAll<HTMLInputElement>('.gpk-bulk-delete-checkbox'))
-        .find(checkbox => checkbox.getAttribute(CONVERSATION_KEY_ATTR) === key),
+        .find(checkbox => checkbox.getAttribute(CONVERSATION_KEY_ATTR) === conversation.key),
     })
   })
 
@@ -552,7 +545,7 @@ function scoreScroller(element: HTMLElement): number {
   }
 
   const chatLinkCount = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]'))
-    .filter(link => isValidConversationHref(link.getAttribute('href'))).length
+    .filter(link => parseConversationHref(link.getAttribute('href'))).length
   const containsConversationList = Boolean(element.querySelector('conversations-list, [data-test-id="conversations-list"]'))
   const inSidenav = Boolean(element.closest('bard-sidenav-content, side-navigation-v2, side-navigation-content, [role="navigation"]'))
   const inMainContent = Boolean(element.closest('chat-window, .main-content')) && !containsConversationList
