@@ -193,11 +193,12 @@ export function createGeminiRpcClient(windowRef: Window): GeminiRpcClient {
     if (pendingRequests.size >= GEMINI_RPC_CONFIG.maxPendingRequests) {
       return createFailure('too_many_requests', 'not-sent')
     }
-    if (!(await ensureReady(options.signal))) {
-      return createFailure(
-        options.signal?.aborted ? 'aborted' : 'runtime_unavailable',
-        'not-sent',
-      )
+    const runtimeReady = await ensureReady(options.signal)
+    if (options.signal?.aborted) {
+      return createFailure('aborted', 'not-sent')
+    }
+    if (!runtimeReady) {
+      return createFailure('runtime_unavailable', 'not-sent')
     }
 
     const requestId = createRequestId()

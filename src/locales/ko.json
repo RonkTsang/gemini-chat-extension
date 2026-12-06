@@ -71,7 +71,9 @@
     "confirmDelete": "선택한 채팅 $1개를 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
     "loadFailed": "일부 채팅을 불러오지 못했습니다. 다시 선택하거나 Gemini를 새로고침하세요.",
     "deleteFailed": "삭제 실패",
-    "deleteFailedDescription": "선택한 채팅을 삭제하지 못했습니다."
+    "deleteFailedDescription": "선택한 채팅을 삭제하지 못했습니다.",
+    "deleteUnconfirmed": "삭제 결과를 확인할 수 없습니다",
+    "deleteUnconfirmedDescription": "총 $2개 중 $1개의 삭제를 확인했습니다. 다시 시도하기 전에 채팅 기록을 확인하세요."
   },
   "quickFollow": {
     "more": "더보기",

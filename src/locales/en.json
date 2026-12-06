@@ -71,7 +71,9 @@
     "confirmDelete": "Delete $1 selected chats? This cannot be undone.",
     "loadFailed": "Some chats could not be loaded. You can select again or reload Gemini.",
     "deleteFailed": "Failed to delete",
-    "deleteFailedDescription": "Could not delete the selected chats."
+    "deleteFailedDescription": "Could not delete the selected chats.",
+    "deleteUnconfirmed": "Deletion could not be confirmed",
+    "deleteUnconfirmedDescription": "$1 of $2 deletions confirmed. Check the chat history before trying again."
   },
   "quickFollow": {
     "more": "More",

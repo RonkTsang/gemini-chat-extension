@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   GEMINI_RPC_BRIDGE_SOURCE,
@@ -25,6 +25,7 @@ describe('Gemini RPC client', () => {
     for (const client of clients.splice(0)) {
       client.dispose()
     }
+    vi.restoreAllMocks()
   })
 
   it('unblocks a waiting client after the Main World runtime replies ready', async () => {
@@ -50,5 +51,19 @@ describe('Gemini RPC client', () => {
       code: 'aborted',
       outcome: 'not-sent',
     })
+  })
+
+  it('does not post the operation when cancelled during the readiness step', async () => {
+    const client = createGeminiRpcClient(window)
+    clients.push(client)
+    const post = vi.spyOn(window, 'postMessage')
+    const controller = new AbortController()
+
+    const result = client.execute('conversation.delete', {}, { signal: controller.signal })
+    dispatchReady()
+    controller.abort()
+
+    await expect(result).resolves.toEqual({ ok: false, code: 'aborted', outcome: 'not-sent' })
+    expect(post.mock.calls.map(([message]) => message.type)).toEqual(['ping'])
   })
 })

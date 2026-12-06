@@ -3,7 +3,7 @@ import { STICKY_ACTION_BAR_ATTR } from './dom'
 
 interface StickyActionBarHandlers {
   onDeselectAll(): void
-  onDelete(): void
+  onDelete(trigger: HTMLButtonElement): void
 }
 
 export interface StickyActionBarState {
@@ -42,7 +42,7 @@ export function createStickyActionBar(handlers: StickyActionBarHandlers): Sticky
   submit.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    handlers.onDelete()
+    handlers.onDelete(submit)
   })
 
   bar.append(deselectAll, submit)
