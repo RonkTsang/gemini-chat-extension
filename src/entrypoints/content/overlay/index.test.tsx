@@ -18,6 +18,7 @@ vi.mock('@/hooks/useSyncColorMode', () => ({ useSyncColorMode: () => undefined }
 vi.mock('./extension-update', () => ({ default: () => null }))
 vi.mock('./whats-new', () => ({ default: () => null }))
 vi.mock('./onboarding', () => ({ Onboarding: () => null }))
+vi.mock('../bulk-delete', () => ({ BulkDeleteConfirmation: () => null }))
 vi.mock('@/components/theme-bloom-overlay', () => ({ ThemeBloomOverlay: () => null }))
 vi.mock('~/assets/quote.svg?react', () => ({ default: () => null }))
 vi.mock('./quick-follow-up/index', async () => {

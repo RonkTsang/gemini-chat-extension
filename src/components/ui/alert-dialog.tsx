@@ -1,4 +1,5 @@
 import { Button, Dialog, Stack } from '@chakra-ui/react'
+import { useRef } from 'react'
 import { t } from '@/utils/i18n'
 
 export interface AlertDialogProps {
@@ -10,6 +11,9 @@ export interface AlertDialogProps {
   confirmText?: string
   cancelText?: string
   isLoading?: boolean
+  initialFocusOnCancel?: boolean
+  finalFocusEl?: Dialog.RootProps['finalFocusEl']
+  onExitComplete?: Dialog.RootProps['onExitComplete']
 }
 
 /**
@@ -39,8 +43,12 @@ export function AlertDialog({
   description,
   confirmText,
   cancelText,
-  isLoading = false
+  isLoading = false,
+  initialFocusOnCancel = false,
+  finalFocusEl,
+  onExitComplete,
 }: AlertDialogProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null)
   const handleConfirm = async () => {
     await onConfirm()
   }
@@ -49,6 +57,9 @@ export function AlertDialog({
     <Dialog.Root 
       open={isOpen} 
       onOpenChange={(e) => !e.open && onClose()}
+      onExitComplete={onExitComplete}
+      initialFocusEl={initialFocusOnCancel ? () => cancelRef.current : undefined}
+      finalFocusEl={finalFocusEl}
       placement="center"
       role="alertdialog"
       size="sm"
@@ -62,16 +73,18 @@ export function AlertDialog({
             <Dialog.Title>
               {title ?? t('common.confirmDialog.title')}
             </Dialog.Title>
-            <Dialog.CloseTrigger />
           </Dialog.Header>
 
           <Dialog.Body>
-            {description ?? t('common.confirmDialog.description')}
+            <Dialog.Description>
+              {description ?? t('common.confirmDialog.description')}
+            </Dialog.Description>
           </Dialog.Body>
 
           <Dialog.Footer>
             <Stack direction="row" gap={2} width="100%" justify="flex-end">
               <Button 
+                ref={cancelRef}
                 variant="outline" 
                 onClick={onClose}
                 disabled={isLoading}

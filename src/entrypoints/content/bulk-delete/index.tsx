@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { AlertDialog } from '@/components/ui/alert-dialog'
 import { t } from '@/utils/i18n'
 import { destroyGeminiTooltipsWhere } from '../gemini-tooltip'
 import { BulkDeleteEntry } from './BulkDeleteEntry'
@@ -20,7 +22,8 @@ import {
   showLoadFailedWarning,
   updateBulkMenu,
 } from './dom'
-import { deleteConversationRows } from './deleteQueue'
+import { deleteConversations, type DeleteTarget } from './deleteQueue'
+import { logBulkDelete, rememberOriginalRow } from './deleteQueue.debug'
 import { createDeleteProgressOverlay, type DeleteProgressOverlay } from './deleteProgressOverlay'
 import { createStickyActionBar, type StickyActionBar } from './stickyActionBar'
 import './style.css'
@@ -38,6 +41,61 @@ let excludePinned = false
 let abortController: AbortController | null = null
 let deleteProgressOverlay: DeleteProgressOverlay | null = null
 let stickyActionBar: StickyActionBar | null = null
+
+interface DeleteConfirmation {
+  targets: readonly DeleteTarget[]
+  trigger: HTMLButtonElement
+  decision: 'pending' | 'cancel' | 'confirm'
+}
+
+let confirmation: DeleteConfirmation | null = null
+const confirmationListeners = new Set<() => void>()
+
+function subscribeToConfirmation(listener: () => void): () => void {
+  confirmationListeners.add(listener)
+  return () => { confirmationListeners.delete(listener) }
+}
+
+function getConfirmation(): DeleteConfirmation | null {
+  return confirmation
+}
+
+function setConfirmation(next: DeleteConfirmation | null): void {
+  confirmation = next
+  confirmationListeners.forEach(listener => listener())
+}
+
+export function BulkDeleteConfirmation() {
+  const request = useSyncExternalStore(subscribeToConfirmation, getConfirmation)
+  const count = String(request?.targets.length ?? 0)
+
+  const decide = (decision: 'cancel' | 'confirm') => {
+    if (request === confirmation && request?.decision === 'pending') {
+      setConfirmation({ ...request, decision })
+    }
+  }
+
+  return (
+    <AlertDialog
+      isOpen={request?.decision === 'pending'}
+      onClose={() => decide('cancel')}
+      onConfirm={() => decide('confirm')}
+      onExitComplete={() => {
+        if (!request || request !== confirmation || request.decision === 'pending') return
+
+        setConfirmation(null)
+        if (request.decision === 'confirm') {
+          void deleteSelected(request.targets)
+        }
+      }}
+      initialFocusOnCancel
+      finalFocusEl={() => request?.trigger.isConnected ? request.trigger : null}
+      title={t('bulkDelete.entryLabel')}
+      description={t('bulkDelete.confirmDelete', count)}
+      confirmText={t('bulkDelete.deleteSelected', count)}
+    />
+  )
+}
 
 function isCurrentOperation(controller: AbortController): boolean {
   return abortController === controller
@@ -88,7 +146,7 @@ function updateMenu(): void {
       onExcludePinnedChange: setExcludePinned,
       onDeselectPinned: deselectPinned,
       onDeselectAll: clearSelection,
-      onDelete: () => void deleteSelected(),
+      onDelete: requestDeleteSelected,
     })
     : findBulkMenu(header)
 
@@ -160,7 +218,7 @@ function enterBulkDeleteMode(): void {
   excludePinned = false
   stickyActionBar ??= createStickyActionBar({
     onDeselectAll: clearSelection,
-    onDelete: () => void deleteSelected(),
+    onDelete: requestDeleteSelected,
   })
   syncCheckboxes()
   updateMenu()
@@ -171,6 +229,7 @@ function exitBulkDeleteMode(): void {
   active = false
   loading = false
   deleting = false
+  setConfirmation(null)
   selectedKeys = new Set()
   recentLimit = 50
   excludePinned = false
@@ -287,13 +346,44 @@ function clearSelection(): void {
   updateMenu()
 }
 
-async function deleteSelected(): Promise<void> {
-  if (!active || loading || deleting || selectedKeys.size === 0) {
+function requestDeleteSelected(trigger: HTMLButtonElement): void {
+  if (!active || loading || deleting || confirmation || selectedKeys.size === 0) {
     return
   }
 
-  const selectedCount = selectedKeys.size
-  if (!window.confirm(t('bulkDelete.confirmDelete', String(selectedCount)))) {
+  const rows = getChatRows().filter(row => selectedKeys.has(row.key))
+  if (rows.length !== selectedKeys.size) {
+    showDeleteError()
+    return
+  }
+
+  const targets: DeleteTarget[] = []
+  for (const { key, chatId, link, row } of rows) {
+    const target = { key, chatId, title: link.textContent?.trim() || link.getAttribute('aria-label') || '' }
+    if (import.meta.env.DEV) {
+      rememberOriginalRow(target, row)
+    }
+    targets.push(target)
+  }
+
+  setConfirmation({ targets: targets.reverse(), trigger, decision: 'pending' })
+}
+
+function showDeleteError(unconfirmed?: { succeeded: number; total: number }): void {
+  toaster.create({
+    id: 'bulk-delete-failed',
+    type: unconfirmed ? 'warning' : 'error',
+    title: t(unconfirmed ? 'bulkDelete.deleteUnconfirmed' : 'bulkDelete.deleteFailed'),
+    description: unconfirmed
+      ? t('bulkDelete.deleteUnconfirmedDescription', [String(unconfirmed.succeeded), String(unconfirmed.total)])
+      : t('bulkDelete.deleteFailedDescription'),
+    closable: true,
+    duration: 5000,
+  })
+}
+
+async function deleteSelected(targets: readonly DeleteTarget[]): Promise<void> {
+  if (!active || loading || deleting) {
     return
   }
 
@@ -303,36 +393,26 @@ async function deleteSelected(): Promise<void> {
   abortController = controller
 
   try {
-    const rowsToDelete = getChatRows()
-      .filter(row => selectedKeys.has(row.key))
-    const titlesInDeleteOrder = [...rowsToDelete]
-      .reverse()
-      .map(row => row.link.textContent?.trim() || row.link.getAttribute('aria-label') || '')
-    const elementsToDelete = rowsToDelete.map(row => row.row)
-    deleteProgressOverlay = elementsToDelete.length >= 2
-      ? createDeleteProgressOverlay(titlesInDeleteOrder)
+    if (import.meta.env.DEV) {
+      logBulkDelete('Selection submitted', { targets: targets.map(target => target.key) })
+    }
+    deleteProgressOverlay = targets.length >= 2
+      ? createDeleteProgressOverlay(targets.map(target => target.title))
       : null
-    const result = await deleteConversationRows(elementsToDelete, controller.signal, {
+    const result = await deleteConversations(targets, controller.signal, {
       onDeleted: () => deleteProgressOverlay?.advance(),
       onFailed: () => deleteProgressOverlay?.discard(),
-      onSkipped: () => deleteProgressOverlay?.discard(),
     })
 
     if (controller.signal.aborted || result.status === 'cancelled') {
       return
     }
 
-    if (result.status === 'failed') {
-      console.warn('[BulkDelete] Failed to delete conversation:', result.error)
+    if (result.status === 'failed' || result.status === 'unconfirmed') {
       exitBulkDeleteMode()
-      toaster.create({
-        id: 'bulk-delete-failed',
-        type: 'error',
-        title: t('bulkDelete.deleteFailed'),
-        description: t('bulkDelete.deleteFailedDescription'),
-        closable: true,
-        duration: 5000,
-      })
+      showDeleteError(result.status === 'unconfirmed'
+        ? { succeeded: result.succeeded, total: targets.length }
+        : undefined)
       return
     }
 
@@ -354,7 +434,8 @@ async function deleteSelected(): Promise<void> {
 }
 
 function handleKeyDown(event: KeyboardEvent): void {
-  if (!event.isTrusted || !active || event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey) {
+  if (!event.isTrusted || event.defaultPrevented || confirmation || !active
+    || event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey) {
     return
   }
   event.preventDefault()
@@ -413,5 +494,4 @@ export const __bulkDeleteTestApi = {
   setRecentLimit,
   setExcludePinned,
   deselectPinned,
-  deleteSelected,
 }

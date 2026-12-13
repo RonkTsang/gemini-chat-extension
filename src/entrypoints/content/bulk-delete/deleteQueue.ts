@@ -1,7 +1,19 @@
+import { geminiApi } from '@/services/gemini-api'
 import {
+  describeActionTrigger,
+  describeConversationRow,
+  describeDeleteControl,
   findActionMenuButton,
   findConversationRowByKey,
+  getSidebarConversationPaths,
 } from './deleteQueue.dom'
+import {
+  createDeleteTrace,
+  getOriginalRow,
+  logBulkDelete,
+  shouldForceBulkDeleteFailure,
+  type DeleteTrace,
+} from './deleteQueue.debug'
 
 const DELETE_MENU_BUTTON_SELECTORS = [
   'button[data-test-id="delete-button"]',
@@ -20,14 +32,11 @@ const CONFIRM_DELETE_BUTTON_SELECTORS = [
 ]
 
 const OVERLAY_SELECTORS = ['div.cdk-overlay-container', '[role="dialog"]', '.modal-container', '.overlay-container']
-
-let forceBulkDeleteFailureForDev = false
-
-export function setDevForceBulkDeleteFailure(enabled: boolean): void {
-  if (import.meta.env.DEV) {
-    forceBulkDeleteFailureForDev = enabled
-  }
-}
+const DOM_FALLBACK_RPC_ERRORS = new Set([
+  'runtime_unavailable',
+  'runtime_parameters_unavailable',
+  'operation_unavailable',
+])
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -138,19 +147,29 @@ async function waitForRowRemoved(row: HTMLElement, timeoutMs = 15000, signal?: A
   throw new Error('conversation row did not disappear')
 }
 
-async function deleteOneConversation(originalRow: HTMLElement, signal?: AbortSignal): Promise<void> {
-  const conversationKey = originalRow.dataset.gpkConversationKey
-  if (!conversationKey) {
-    throw new Error('conversation key not found')
+async function deleteConversationThroughDom(
+  target: DeleteTarget,
+  signal?: AbortSignal,
+  debug?: DeleteTrace,
+): Promise<void> {
+  const row = findConversationRowByKey(target.key)
+  if (import.meta.env.DEV) {
+    const originalRow = getOriginalRow(target)
+    debug?.('Conversation row lookup', {
+      originalRow: describeConversationRow(originalRow),
+      resolvedRow: describeConversationRow(row),
+      sameNode: row === originalRow,
+    })
   }
-
-  const row = findConversationRowByKey(conversationKey)
   if (!row) {
     throw new Error('conversation row not found')
   }
 
   row.scrollIntoView({ block: 'center', inline: 'nearest' })
   const actionButton = findActionMenuButton(row)
+  if (import.meta.env.DEV) {
+    debug?.('Row actions button', { action: actionButton ? describeActionTrigger(actionButton) : null })
+  }
   if (!actionButton) {
     throw new Error('actions menu button not found')
   }
@@ -166,6 +185,12 @@ async function deleteOneConversation(originalRow: HTMLElement, signal?: AbortSig
     signal,
     ['delete'],
   )
+  if (import.meta.env.DEV) {
+    debug?.('Native Delete menu item', {
+      rowAction: describeActionTrigger(actionButton),
+      ...describeDeleteControl(deleteButton, overlay),
+    })
+  }
   if (!deleteButton) {
     throw new Error('delete menu item not found')
   }
@@ -182,19 +207,40 @@ async function deleteOneConversation(originalRow: HTMLElement, signal?: AbortSig
       signal,
       ['delete', 'confirm', 'yes'],
     )
+  if (import.meta.env.DEV) {
+    debug?.('Native confirmation button', describeDeleteControl(confirmButton, dialog))
+  }
   if (!confirmButton) {
     throw new Error('confirm delete button not found')
   }
 
-  confirmButton.click()
-  await waitForRowRemoved(row, 15000, signal)
+  signal?.throwIfAborted()
+  const sidebarBefore = import.meta.env.DEV ? getSidebarConversationPaths() : null
+  try {
+    confirmButton.click()
+    await waitForRowRemoved(row, 15000, signal)
+  } finally {
+    if (import.meta.env.DEV) {
+      const sidebarAfter = getSidebarConversationPaths()
+      debug?.('Sidebar after confirmation click', {
+        originalRow: describeConversationRow(row),
+        targetPresent: sidebarAfter?.has(target.key) ?? null,
+        missingSidebarPaths: sidebarBefore && sidebarAfter
+          ? Array.from(sidebarBefore).filter(path => !sidebarAfter.has(path))
+          : null,
+      })
+    }
+  }
+}
+
+export interface DeleteTarget {
+  readonly key: string
+  readonly chatId: string
+  readonly title: string
 }
 
 export type DeleteQueueResult = {
-  status: 'completed'
-  succeeded: number
-} | {
-  status: 'cancelled'
+  status: 'completed' | 'cancelled' | 'unconfirmed'
   succeeded: number
 } | {
   status: 'failed'
@@ -205,40 +251,77 @@ export type DeleteQueueResult = {
 export interface DeleteQueueCallbacks {
   onDeleted?: () => Promise<void> | void
   onFailed?: () => Promise<void> | void
-  onSkipped?: () => Promise<void> | void
 }
 
-export async function deleteConversationRows(
-  rows: HTMLElement[],
+export async function deleteConversations(
+  targets: readonly DeleteTarget[],
   signal?: AbortSignal,
   callbacks: DeleteQueueCallbacks = {},
 ): Promise<DeleteQueueResult> {
   let succeeded = 0
+  if (import.meta.env.DEV) {
+    logBulkDelete('Queue started', { deleteOrder: targets.map(target => target.key) })
+  }
 
-  for (const row of Array.from(rows).reverse()) {
-    if (signal?.aborted) {
-      return { status: 'cancelled', succeeded }
-    }
-    if (!document.body.contains(row) && !row.dataset.gpkConversationKey) {
-      await callbacks.onSkipped?.()
-      continue
-    }
+  for (const [index, target] of targets.entries()) {
+    const debug = import.meta.env.DEV ? createDeleteTrace(index + 1, target) : undefined
     try {
-      if (import.meta.env.DEV && forceBulkDeleteFailureForDev) {
+      signal?.throwIfAborted()
+      if (import.meta.env.DEV && shouldForceBulkDeleteFailure()) {
         throw new Error('Bulk Delete failure forced by development debug flag')
       }
-      await deleteOneConversation(row, signal)
+
+      if (import.meta.env.DEV) {
+        debug?.('RPC delete requested')
+      }
+      const result = await geminiApi.conversations.deleteChat({ chat_id: target.chatId }, { signal })
+      signal?.throwIfAborted()
+
+      if (result.ok) {
+        if (import.meta.env.DEV) {
+          debug?.('RPC delete confirmed')
+        }
+      } else {
+        const { code, outcome } = result
+        if (import.meta.env.DEV) {
+          debug?.('RPC delete not confirmed', { code, outcome })
+        }
+        if (outcome === 'unknown') {
+          await callbacks.onFailed?.()
+          return { status: 'unconfirmed', succeeded }
+        }
+        if (outcome !== 'not-sent' || !DOM_FALLBACK_RPC_ERRORS.has(code)) {
+          throw new Error(`Gemini delete RPC failed: ${code}`, { cause: result })
+        }
+        if (import.meta.env.DEV) {
+          debug?.('Falling back to DOM deletion', { code })
+        }
+        await deleteConversationThroughDom(target, signal, debug)
+      }
+
       succeeded++
+      if (import.meta.env.DEV) {
+        debug?.('Item completed', { succeeded })
+      }
       await callbacks.onDeleted?.()
     } catch (error) {
       if (signal?.aborted) {
+        if (import.meta.env.DEV) {
+          debug?.('Queue cancelled', { succeeded })
+        }
         return { status: 'cancelled', succeeded }
+      }
+      if (import.meta.env.DEV) {
+        debug?.('Item failed', { succeeded, error })
       }
       await callbacks.onFailed?.()
       return { status: 'failed', succeeded, error }
     }
   }
 
+  if (import.meta.env.DEV) {
+    logBulkDelete('Queue completed', { succeeded })
+  }
   return { status: 'completed', succeeded }
 }
 
