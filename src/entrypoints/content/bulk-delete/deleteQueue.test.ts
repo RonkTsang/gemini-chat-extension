@@ -181,7 +181,7 @@ describe('RPC-first delete queue', () => {
     expect(onDeleted).toHaveBeenCalledTimes(2)
   })
 
-  it.each(['response_parse_error', 'runtime_unavailable'] as const)(
+  it.each(['response_parse_error', 'runtime_unavailable', 'http_error'] as const)(
     'stops with an unconfirmed result for %s after sending',
     async (code) => {
       deleteChat.mockResolvedValueOnce({ ok: true, data: { accepted: true } })

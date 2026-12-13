@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { GEMINI_RPC_BRIDGE_SOURCE, GEMINI_RPC_PROTOCOL_VERSION } from './config'
 import {
   buildBatchExecuteRequest,
   extractRuntimeParametersFromXHR,
   readWizRuntimeParameters,
+  startGeminiRpcRuntime,
+  stopGeminiRpcRuntime,
 } from './main-world-runtime'
 import {
   geminiOperations,
@@ -120,6 +123,66 @@ describe('buildBatchExecuteRequest', () => {
     expect(new URL(request.url).searchParams.get('source-path')).toBe('/u/2/app/active-route-id')
     expect(new URL(request.url).searchParams.get('rpcids')).toBe('GzXR5e')
     expect(JSON.parse(fReq[0][0][1])).toEqual(['c_a5cc61b9933a2743'])
+  })
+})
+
+describe('Gemini RPC HTTP errors', () => {
+  afterEach(() => {
+    stopGeminiRpcRuntime()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    [401, 'rejected'],
+    [403, 'rejected'],
+    [429, 'rejected'],
+    [500, 'unknown'],
+    [502, 'unknown'],
+    [504, 'unknown'],
+    [599, 'unknown'],
+  ])('reports HTTP %i with outcome %s', async (status, outcome) => {
+    vi.stubGlobal('XMLHttpRequest', class extends EventTarget {
+      status = status
+      onload?: () => void
+
+      open(): void {}
+      setRequestHeader(): void {}
+      send(): void {
+        this.onload?.()
+      }
+    })
+    vi.stubGlobal('WIZ_global_data', {
+      SNlM0e: runtimeParameters.at,
+      FdrFJe: runtimeParameters.fSid,
+      cfb2h: runtimeParameters.bl,
+    })
+    const postMessage = vi.spyOn(window, 'postMessage').mockImplementation(() => {})
+    startGeminiRpcRuntime()
+
+    const requestId = 'delete-request'
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window,
+      origin: window.location.origin,
+      data: {
+        source: GEMINI_RPC_BRIDGE_SOURCE,
+        protocolVersion: GEMINI_RPC_PROTOCOL_VERSION,
+        type: 'execute',
+        requestId,
+        operation: 'conversation.delete',
+        input: { conversationId: 'c_a5cc61b9933a2743' },
+      },
+    }))
+
+    await vi.waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith({
+        source: GEMINI_RPC_BRIDGE_SOURCE,
+        protocolVersion: GEMINI_RPC_PROTOCOL_VERSION,
+        type: 'result',
+        requestId,
+        result: { ok: false, code: 'http_error', outcome },
+      }, window.location.origin)
+    })
   })
 })
 

@@ -273,7 +273,8 @@ function sendXHR(request: BatchExecuteRequest): Promise<string> {
         return
       }
 
-      reject(new GeminiRpcTransportError('http_error', 'rejected', xhr.status))
+      const outcome = xhr.status >= 500 && xhr.status < 600 ? 'unknown' : 'rejected'
+      reject(new GeminiRpcTransportError('http_error', outcome, xhr.status))
     }
     xhr.onerror = () => reject(new GeminiRpcTransportError('network_error', 'unknown'))
     xhr.ontimeout = () => reject(new GeminiRpcTransportError('timeout', 'unknown'))
