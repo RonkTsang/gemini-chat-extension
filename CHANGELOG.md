@@ -1,3 +1,11 @@
+## [0.16.3](https://github.com/RonkTsang/gemini-chat-extension/compare/v0.16.2...v0.16.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* bulk delete with Gemini conversation RPC ([#101](https://github.com/RonkTsang/gemini-chat-extension/issues/101)) ([7aaae75](https://github.com/RonkTsang/gemini-chat-extension/commit/7aaae759266addc7b24a496cb2353854fe9098dd)), closes [#93](https://github.com/RonkTsang/gemini-chat-extension/issues/93)
+* **quick-follow-up:** preserve rich-text drafts and history ([e28e141](https://github.com/RonkTsang/gemini-chat-extension/commit/e28e141ee434c9da26d2663c9b3575777be68de8))
+
 ## [0.16.2](https://github.com/RonkTsang/gemini-chat-extension/compare/v0.16.1...v0.16.2) (2026-12-01)
 
 
