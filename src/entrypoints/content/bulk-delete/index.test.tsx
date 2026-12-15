@@ -1,3 +1,6 @@
+import { ChakraProvider, defaultSystem } from '@chakra-ui/react'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import tippy from 'tippy.js'
 import {
@@ -12,18 +15,18 @@ import {
   shouldIgnoreBulkDeleteMutations,
   updateBulkMenu,
 } from './dom'
-import { __bulkDeleteTestApi, startBulkDelete, stopBulkDelete, toggleBulkDeleteMode } from './index'
+import { BulkDeleteConfirmation, __bulkDeleteTestApi, startBulkDelete, stopBulkDelete, toggleBulkDeleteMode } from './index'
 
 const {
-  deleteConversationRowsMock,
+  deleteConversationsMock,
   toasterCreateMock,
 } = vi.hoisted(() => ({
-  deleteConversationRowsMock: vi.fn(),
+  deleteConversationsMock: vi.fn(),
   toasterCreateMock: vi.fn(),
 }))
 
 vi.mock('./deleteQueue', () => ({
-  deleteConversationRows: deleteConversationRowsMock,
+  deleteConversations: deleteConversationsMock,
 }))
 
 vi.mock('@/components/ui/toaster', () => ({
@@ -49,6 +52,9 @@ vi.mock('@/utils/i18n', () => ({
       const count = Array.isArray(substitutions) ? substitutions[0] : substitutions
       return `Delete (${count})`
     }
+    if (id === 'bulkDelete.deleteUnconfirmedDescription') {
+      return `Confirmed ${Array.isArray(substitutions) ? substitutions.join('/') : substitutions}`
+    }
     const map: Record<string, string> = {
       'bulkDelete.entryLabel': 'Bulk delete',
       'bulkDelete.selectRecent': `Select ${substitutions} recent`,
@@ -60,6 +66,8 @@ vi.mock('@/utils/i18n', () => ({
       'bulkDelete.loading': 'Loading...',
       'bulkDelete.selectConversation': 'Select conversation',
       'bulkDelete.deselectAll': 'Deselect all',
+      'bulkDelete.confirmDelete': `Delete ${substitutions} selected chats? This cannot be undone.`,
+      'common.confirmDialog.cancel': 'Cancel',
     }
     return map[id] ?? id
   },
@@ -131,18 +139,45 @@ function renderLatestSidenav(): void {
 }
 
 describe('bulk delete DOM helpers', () => {
+  let confirmationRoot: Root | undefined
+
+  function openDeleteConfirmation(count = 1): void {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    confirmationRoot = root
+    act(() => {
+      root.render(<ChakraProvider value={defaultSystem}><BulkDeleteConfirmation /></ChakraProvider>)
+      __bulkDeleteTestApi.enterBulkDeleteMode()
+      const checkboxes = document.querySelectorAll<HTMLInputElement>('.gpk-bulk-delete-checkbox')
+      Array.from(checkboxes).slice(0, count).forEach(checkbox => checkbox.click())
+      document.querySelector<HTMLButtonElement>('[data-gpk-bulk-delete-submit]')!.click()
+    })
+  }
+
+  function getConfirmationButton(text: string): HTMLButtonElement {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')
+    return Array.from(buttons).find(button => button.textContent === text)!
+  }
+
   beforeEach(() => {
     document.body.innerHTML = ''
-    deleteConversationRowsMock.mockResolvedValue({ status: 'completed', succeeded: 0 })
+    deleteConversationsMock.mockResolvedValue({ status: 'completed', succeeded: 0 })
   })
 
   afterEach(() => {
+    if (confirmationRoot) {
+      act(() => confirmationRoot?.unmount())
+      confirmationRoot = undefined
+      vi.unstubAllGlobals()
+    }
     stopBulkDelete()
     cleanupChatCheckboxes()
     removeBulkMenu()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
-    deleteConversationRowsMock.mockReset()
+    deleteConversationsMock.mockReset()
     toasterCreateMock.mockReset()
   })
 
@@ -541,20 +576,15 @@ describe('bulk delete DOM helpers', () => {
   it('exits Bulk Delete and shows an error toast when the delete queue fails', async () => {
     renderSidenav(1)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    Object.defineProperty(window, 'confirm', {
-      configurable: true,
-      value: vi.fn(() => true),
-    })
-    deleteConversationRowsMock.mockResolvedValue({
+    deleteConversationsMock.mockResolvedValue({
       status: 'failed',
       succeeded: 0,
       error: new Error('delete menu item not found'),
     })
-    __bulkDeleteTestApi.enterBulkDeleteMode()
-    const checkbox = document.querySelector<HTMLInputElement>('.gpk-bulk-delete-checkbox')!
-    checkbox.click()
+    openDeleteConfirmation()
 
-    await __bulkDeleteTestApi.deleteSelected()
+    await act(async () => { getConfirmationButton('Delete (1)').click() })
+    await vi.waitFor(() => expect(toasterCreateMock).toHaveBeenCalled())
 
     expect(document.querySelector('[data-gpk-bulk-delete-menu]')).toBeNull()
     expect(document.querySelector('[data-gpk-bulk-delete-progress-overlay]')).toBeNull()
@@ -564,5 +594,64 @@ describe('bulk delete DOM helpers', () => {
       title: 'bulkDelete.deleteFailed',
       description: 'bulkDelete.deleteFailedDescription',
     }))
+  })
+
+  it('keeps the selection when confirmation is cancelled', async () => {
+    renderSidenav(2)
+    openDeleteConfirmation()
+
+    expect(document.querySelector('[role="alertdialog"]')?.textContent)
+      .toContain('Delete 1 selected chats? This cannot be undone.')
+    expect(deleteConversationsMock).not.toHaveBeenCalled()
+
+    await act(async () => { getConfirmationButton('Cancel').click() })
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull())
+
+    expect(deleteConversationsMock).not.toHaveBeenCalled()
+    expect(document.querySelectorAll('.gpk-bulk-delete-checkbox:checked')).toHaveLength(1)
+  })
+
+  it('submits the confirmed target even when its row disappears before execution', async () => {
+    renderSidenav(1)
+    openDeleteConfirmation()
+    expect(deleteConversationsMock).not.toHaveBeenCalled()
+    document.querySelector('gem-nav-list-item')!.remove()
+
+    await act(async () => { getConfirmationButton('Delete (1)').click() })
+
+    await vi.waitFor(() => expect(deleteConversationsMock).toHaveBeenCalledExactlyOnceWith(
+      [{ key: '/app/00000001', chatId: '00000001', title: 'Chat 1' }],
+      expect.any(AbortSignal),
+      expect.any(Object),
+    ))
+  })
+
+  it('shows the confirmed count when a deletion result is unknown', async () => {
+    renderSidenav(2)
+    deleteConversationsMock.mockResolvedValue({ status: 'unconfirmed', succeeded: 1 })
+    openDeleteConfirmation(2)
+
+    await act(async () => { getConfirmationButton('Delete (2)').click() })
+
+    await vi.waitFor(() => expect(toasterCreateMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      title: 'bulkDelete.deleteUnconfirmed',
+      description: 'Confirmed 1/2',
+    })))
+    expect(deleteConversationsMock.mock.calls[0][0].map((target: { chatId: string }) => target.chatId))
+      .toEqual(['00000002', '00000001'])
+  })
+
+  it('offers selection only for recognized chat links with a complete conversation route', () => {
+    renderSidenav(2)
+    document.querySelector('a[href="/app/00000002"]')?.setAttribute('href', '/app/00000002/details')
+    document.body.insertAdjacentHTML('beforeend', '<main><a href="/app/00000003">Outside the sidebar</a></main>')
+
+    openDeleteConfirmation()
+
+    expect(document.querySelectorAll('.gpk-bulk-delete-checkbox')).toHaveLength(1)
+    expect(document.querySelector('[role="alertdialog"]')?.textContent)
+      .toContain('Delete 1 selected chats? This cannot be undone.')
+    expect(deleteConversationsMock).not.toHaveBeenCalled()
   })
 })

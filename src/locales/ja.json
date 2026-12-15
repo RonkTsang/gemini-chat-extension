@@ -71,7 +71,9 @@
     "confirmDelete": "選択したチャット $1 件を削除しますか？この操作は元に戻せません。",
     "loadFailed": "一部のチャットを読み込めませんでした。もう一度選択するか、Gemini を再読み込みしてください。",
     "deleteFailed": "削除に失敗しました",
-    "deleteFailedDescription": "選択したチャットを削除できませんでした。"
+    "deleteFailedDescription": "選択したチャットを削除できませんでした。",
+    "deleteUnconfirmed": "削除を確認できませんでした",
+    "deleteUnconfirmedDescription": "$2 件中 $1 件の削除を確認しました。再試行する前にチャット履歴を確認してください。"
   },
   "quickFollow": {
     "more": "もっと見る",
