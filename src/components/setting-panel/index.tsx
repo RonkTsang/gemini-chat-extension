@@ -52,6 +52,7 @@ export const SettingPanel = () => {
         <Dialog.Backdrop />
         <Dialog.Positioner alignItems="center" justifyContent="center">
           <Dialog.Content
+            data-gpk-testid="settings-panel"
             maxWidth="1200px"
             height="90vh"
             maxHeight="860px"
@@ -72,7 +73,7 @@ export const SettingPanel = () => {
                 zIndex={10}
               >
                 <Dialog.CloseTrigger asChild>
-                  <CloseButton size="sm" />
+                  <CloseButton data-gpk-testid="settings-close" size="sm" />
                 </Dialog.CloseTrigger>
               </Box>
             </Dialog.Header>

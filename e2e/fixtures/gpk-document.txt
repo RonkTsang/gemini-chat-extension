@@ -1,0 +1,2 @@
+GPK-DOCUMENT-66
+This is a plain text file for testing a file-only message.

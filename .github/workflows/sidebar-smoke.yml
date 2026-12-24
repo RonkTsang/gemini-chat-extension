@@ -1,0 +1,40 @@
+name: Extension sidebar smoke
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, stable]
+    paths:
+      - 'src/**'
+      - 'e2e/**'
+      - 'wxt.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/sidebar-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sidebar-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.14.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm e2e:check
+      - run: pnpm build
+      - run: pnpm exec playwright-core install --with-deps --no-shell chromium
+      - run: pnpm e2e
+      - run: pnpm test:run e2e/
+      - run: pnpm e2e:profiles

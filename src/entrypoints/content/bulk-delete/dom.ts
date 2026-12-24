@@ -493,6 +493,7 @@ export function reconcileChatCheckboxes(selectedKeys: Set<string>, onChange: (ke
       checkbox = document.createElement('input')
       checkbox.type = 'checkbox'
       checkbox.className = 'gpk-bulk-delete-checkbox'
+      checkbox.setAttribute('data-gpk-testid', 'conversation-checkbox')
       checkbox.setAttribute(CONVERSATION_KEY_ATTR, chatRow.key)
       checkbox.dataset.index = String(index)
       checkbox.setAttribute('aria-label', t('bulkDelete.selectConversation'))

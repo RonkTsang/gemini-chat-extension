@@ -96,9 +96,9 @@ function updateTocList(popover, chatWindow) {
     const isQuote = Boolean(submittedQuoteText) || summary.selectionCount > 0;
     const quoteText = submittedQuoteText || summary.quoteText;
     const hasQueryTextLines = query.querySelector('.query-text p.query-text-line') !== null;
-    const fullTextToDisplay = hasQueryTextLines
+    const promptText = hasQueryTextLines
       ? summary.questionText
-      : (query.querySelector('.query-text')?.innerText || (submittedQuoteText ? '' : query.innerText) || '').trim();
+      : query.querySelector('.query-text')?.innerText?.trim();
 
     const filePreview = query.querySelector('.new-file-icon, .preview-image');
     
@@ -127,6 +127,10 @@ function updateTocList(popover, chatWindow) {
     const actualVideoCount = videoThumbnails.length;
     totalAttachments += actualVideoCount;
     
+    // Attachment labels are not prompt text when Gemini omits the text node.
+    const fullTextToDisplay = promptText || (
+      submittedQuoteText || filePreview || totalAttachments > 0 ? '' : (query.innerText || '').trim()
+    );
     if (!fullTextToDisplay && !submittedQuoteText && !filePreview && totalAttachments === 0) {
       return; // Skip empty or unprocessed queries
     }
@@ -181,6 +185,14 @@ function updateTocList(popover, chatWindow) {
             iconSpan.appendChild(iconClone);
           }
           
+          // Some document previews only contain a filename and extension label.
+          if (iconsToShow === 0 && fileNames.length > 0) {
+            const fallback = document.createElement('span');
+            fallback.setAttribute('aria-hidden', 'true');
+            fallback.textContent = '📎';
+            iconSpan.appendChild(fallback);
+          }
+
           // If there are more attachments, show "+N" indicator
           if (allPreviews.length > MAX_ICONS_DISPLAY) {
             const moreSpan = document.createElement('span');

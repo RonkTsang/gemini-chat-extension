@@ -34,3 +34,6 @@ __pycache__/
 *.py[cod]
 
 .notes/
+
+# Local browser regression data
+.gpk-monitor/

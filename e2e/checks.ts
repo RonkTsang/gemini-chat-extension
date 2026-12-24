@@ -1,0 +1,99 @@
+import type { Step } from './report.ts'
+import { errors, type Page } from 'playwright-core'
+
+export const appUrl = 'https://gemini.google.com/app'
+
+async function checkFixtureSelection(page: Page): Promise<void> {
+  const row = (key: string) => page.locator(
+    `[data-gpk-testid="conversation-checkbox"][data-gpk-conversation-key="/app/${key}"]`,
+  )
+  const submit = page.locator('[data-gpk-bulk-delete-submit]')
+  const first = row('00000001')
+  const second = row('00000002')
+  const keep = row('00000003')
+  await submit.and(page.locator(':disabled')).waitFor()
+  await first.check()
+  await second.check()
+  await first.and(page.locator(':checked')).waitFor()
+  await keep.and(page.locator(':not(:checked)')).waitFor()
+  await submit.and(page.locator(':enabled')).waitFor()
+  await second.uncheck()
+  await first.and(page.locator(':checked')).waitFor()
+  await first.uncheck()
+  await submit.and(page.locator(':disabled')).waitFor()
+}
+
+export function sidebarSteps(page: Page, fixture: boolean): Record<'settings' | 'bulk-delete', Step[]> {
+  const panel = page.locator('[data-gpk-testid="settings-panel"]')
+  const bulk = page.locator('button[data-gpk-tour="bulk-delete"]')
+  const checkbox = page.locator('[data-gpk-testid="conversation-checkbox"]')
+  const settings: Step[] = [
+    ['settings.entry', () => page.locator('[data-test-id="gemini-power-kit-button"]').click()],
+    ['settings.open', () => panel.waitFor()],
+    ['settings.close', async () => {
+      await panel.locator('[data-gpk-testid="settings-close"]').click()
+      await panel.waitFor({ state: 'hidden' })
+    }],
+  ]
+  const selection: Step[] = [
+    ['bulk.entry', async () => {
+      const entry = bulk.and(page.locator('[aria-pressed="false"]'))
+      try {
+        await entry.click({ timeout: fixture ? 4000 : 30000 })
+      } catch (error) {
+        if (fixture || !(error instanceof errors.TimeoutError)) throw error
+        const state = await diagnose(page)
+        if (!state.plainChatLinks && !state.scopedChatLinks) {
+          return { status: 'blocked', reason: 'gemini.sidebar', evidence: state, stop: true }
+        }
+        throw error
+      }
+    }],
+    ['bulk.selection', () => bulk.and(page.locator('[aria-pressed="true"]')).waitFor()],
+    ['bulk.checkboxes', () => checkbox.filter({ visible: true }).first().waitFor()],
+  ]
+  if (fixture) selection.push(['bulk.multi-select', () => checkFixtureSelection(page)])
+  selection.push(['bulk.exit', async () => {
+    await bulk.click()
+    await bulk.and(page.locator('[aria-pressed="false"]')).waitFor()
+    await checkbox.first().waitFor({ state: 'detached' })
+  }])
+  return { settings, 'bulk-delete': selection }
+}
+
+export async function diagnose(page: Page) {
+  // Only collect structural signals. Never serialize text, attributes, URLs or errors.
+  return page.evaluate(() => {
+    const sidebar = document.querySelector('bard-sidenav')
+    const count = (selector: string) => document.querySelectorAll(selector).length
+    const links = Array.from(sidebar?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
+      .filter(link => link.origin === location.origin)
+    const history = document.querySelector('chat-window #chat-history infinite-scroller')
+    const tags = new Set(['bard-sidenav', 'side-navigation-content', 'expandable-section',
+      'sidenav-mavatar-footer', 'gem-nav-list-item', 'mat-action-list', 'button',
+      'div', 'gem-icon-button', 'infinite-scroller'])
+    return {
+      appRoute: location.origin === 'https://gemini.google.com' && /^\/(u\/\d+\/)?app\/?$/.test(location.pathname),
+      outlinePosition: history && {
+        scroll: history.scrollTop,
+        max: history.scrollHeight - history.clientHeight,
+        padding: getComputedStyle(history).scrollPaddingTop,
+        offsets: Array.from(history.querySelectorAll('user-query')).slice(0, 6).map(node =>
+          Math.round(node.getBoundingClientRect().top - history.getBoundingClientRect().top)),
+      },
+      arrows: count('#gemini-toc-controls .gemini-toc-jump-button'),
+      outlineItems: count('#gemini-toc-popover .toc-item-button'),
+      outlineAttachmentIcons: count('#gemini-toc-popover .toc-file-icon > *'),
+      outlineQuotes: count('#gemini-toc-popover .toc-item-quote-text'),
+      sidebar: Boolean(sidebar),
+      settingsEntries: count('[data-test-id="gemini-power-kit-button"]'),
+      bulkEntries: count('[data-gpk-tour="bulk-delete"]'),
+      selectionActive: count('[data-gpk-tour="bulk-delete"][aria-pressed="true"]') === 1,
+      plainChatLinks: links.filter(link => /^\/app\/[a-z0-9_-]{8,}$/i.test(link.pathname)).length,
+      scopedChatLinks: links.filter(link => /^\/u\/\d+\/app\/[a-z0-9_-]{8,}$/i.test(link.pathname)).length,
+      checkboxes: count('[data-gpk-testid="conversation-checkbox"]'),
+      structure: Array.from(sidebar?.querySelectorAll('*') ?? []).slice(0, 100).map(node =>
+        tags.has(node.localName) ? node.localName : '_'),
+    }
+  })
+}

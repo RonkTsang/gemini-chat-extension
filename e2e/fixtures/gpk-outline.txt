@@ -1,0 +1,3 @@
+Gemini Power Kit regression fixture
+Attachment marker GPK-FILE-27
+The sample contains three colors: amber, indigo and green.

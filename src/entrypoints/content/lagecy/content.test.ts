@@ -15,7 +15,7 @@ vi.mock('@/utils/i18nCache', () => ({
   i18nCache: { get: (key: string) => key, preCache: vi.fn() },
 }))
 
-vi.mock('../quick-follow-up/cards', () => ({ getOutlineSummary: vi.fn() }))
+vi.mock('../quick-follow-up/cards', () => ({ getOutlineSummary: () => ({ selectionCount: 0, questionText: '', quoteText: '' }) }))
 
 beforeAll(async () => {
   vi.stubGlobal('requestIdleCallback', vi.fn())
@@ -78,4 +78,25 @@ it('toggles only the arrows and restores them when the stored setting is cleared
 
   onChange({ enableChatOutlinePromptNavigation: { oldValue: false } }, 'sync')
   expect(chatWindow.querySelectorAll(selector)).toHaveLength(2)
+})
+
+it('summarizes attachment-only prompts and skips empty messages and model responses', async () => {
+  history.replaceState({}, '', '/app')
+  const file = '<button class="new-file-preview-file" aria-label="example.txt">TXT</button>'
+  const image = '<button class="preview-image-button"><img class="preview-image" data-test-id="uploaded-img"></button>'
+  const video = '<img data-test-id="video-thumbnail">'
+  const chat = document.createElement('chat-window')
+  chat.innerHTML = [file, file.repeat(2), image, video, image + video, file + image, image.repeat(5), '']
+    .map(content => `<user-query>${content}</user-query><model-response>Answer</model-response>`).join('')
+  document.body.append(chat)
+  await vi.waitFor(() => expect(chat.querySelector('#gemini-entry-icon')).not.toBeNull())
+  chat.querySelector('#gemini-entry-icon')?.dispatchEvent(new MouseEvent('mouseenter'))
+  const rows = Array.from(chat.querySelectorAll('.toc-item-button'))
+  expect(rows.map(row => row.querySelector('.toc-item-text')?.textContent)).toEqual([
+    'example.txt', 'example.txt +1', 'common.image', 'common.video', '2 attachmentLabel',
+    'example.txt + attachmentLabel', '5 common.images',
+  ])
+  expect(rows[0].querySelector('.toc-file-icon')?.textContent).toBe('📎')
+  expect(rows[6].querySelectorAll('.toc-file-icon img')).toHaveLength(4)
+  expect(rows[6].querySelector('.toc-file-icon-more')?.textContent).toBe('+1')
 })

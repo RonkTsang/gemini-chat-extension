@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  bard-sidenav, side-navigation-content, infinite-scroller, expandable-section,
+  gem-nav-list-item, mat-action-list, sidenav-mavatar-footer { display: block; width: 320px; }
+  .mavatar-footer-row, .mavatar-footer-right, .expandable-section-header-row { display: flex; }
+  gem-nav-list-item { height: 48px; }
+  chat-window { display: block; position: absolute; inset: 0 0 0 330px; }
+  #chat-history infinite-scroller { height: 500px; width: 100%; overflow-y: auto; }
+  user-query { display: block; height: 520px; padding-left: 200px; }
+</style>
+<chat-app>
+  <bard-sidenav role="navigation">
+    <side-navigation-content>
+      <infinite-scroller>
+        <expandable-section storagekey="chats" data-test-id="chats-expandable-section">
+          <div class="expandable-section-header-row">
+            <button data-test-id="expandable-section-toggle" aria-expanded="true">Recents</button>
+            <div class="expandable-section-header-actions"></div>
+          </div>
+          <div class="chat-history">
+            <gem-nav-list-item data-test-id="conversation">
+              <a href="/app/00000001" aria-label="Fixture"><span class="title-text">Fixture</span></a>
+            </gem-nav-list-item>
+            <gem-nav-list-item data-test-id="conversation">
+              <a href="/app/00000002" aria-label="Second"><span class="title-text">Second</span></a>
+            </gem-nav-list-item>
+            <gem-nav-list-item data-test-id="conversation">
+              <a href="/app/00000003" aria-label="Keep"><span class="title-text">Keep</span></a>
+            </gem-nav-list-item>
+          </div>
+        </expandable-section>
+      </infinite-scroller>
+      <mat-action-list class="desktop-controls">
+        <sidenav-mavatar-footer>
+          <div class="mavatar-footer-row">
+            <a class="mavatar-footer-left" aria-label="Google Account: Fixture">Fixture</a>
+            <div class="mavatar-footer-right">
+              <div class="mavatar-settings-button-wrapper">
+                <gem-icon-button data-test-id="mavatar-footer-settings-button">
+                  <button aria-haspopup="menu">Settings</button>
+                </gem-icon-button>
+              </div>
+            </div>
+          </div>
+        </sidenav-mavatar-footer>
+      </mat-action-list>
+    </side-navigation-content>
+  </bard-sidenav>
+  <chat-window>
+    <div id="chat-history">
+      <infinite-scroller data-test-id="chat-history-container">
+        <div style="height:120px"></div>
+        <user-query><div class="query-text">GPK-PLAIN-11 · Chat Outline regression. Print Amber River and Indigo Lake on separate lines, then list the twelve months, one per line.</div></user-query>
+        <model-response>Sample answer</model-response>
+        <user-query>
+          <button class="new-file-preview-file" aria-label="gpk-outline.txt"><div class="extension-label">TXT</div></button>
+          <div class="query-text">GPK-FILE-22 · 请读出文件中的标记，回复一行即可。</div>
+        </user-query>
+        <model-response>GPK-FILE-27</model-response>
+        <user-query>
+          <div class="submitted-quote-in-query">GPK-FILE-27</div>
+          <div class="query-text">GPK-FOLLOW-33 · 请用一句话说明这个标记来自哪里。</div>
+        </user-query>
+        <user-query>
+          <button class="preview-image-button"><img class="preview-image" data-test-id="uploaded-img" alt="Image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40'%3E%3Crect width='80' height='40' fill='blue'/%3E%3C/svg%3E"></button>
+          <div class="query-text">GPK-IMAGE-44 · 请用一句话描述图片中的颜色。</div>
+        </user-query>
+        <model-response>Blue</model-response>
+        <user-query>
+          <img class="preview-image" data-test-id="video-thumbnail" alt="Video" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40'%3E%3Crect width='80' height='40' fill='green'/%3E%3C/svg%3E">
+          <div class="query-text">GPK-VIDEO-55 · 请用一句话描述视频中的变化。</div>
+        </user-query>
+        <model-response>Green</model-response>
+        <user-query>
+          <button class="new-file-preview-file" aria-label="gpk-document.txt"><div class="extension-label">TXT</div></button>
+        </user-query>
+      </infinite-scroller>
+    </div>
+  </chat-window>
+</chat-app>
