@@ -1,9 +1,9 @@
 import type { Page } from 'playwright-core'
 
-export async function waitForPosition(page: Page, index: number | 'top' | 'bottom'): Promise<void> {
-  await page.waitForFunction(async i => {
-    const container = document.querySelector('chat-window #chat-history infinite-scroller[data-test-id="chat-history-container"]')
-    const rows = container?.querySelectorAll('user-query')
+export async function waitForPosition(page: Page, index: number | 'top' | 'bottom', modern = false): Promise<void> {
+  await page.waitForFunction(async ({ i, modern }) => {
+    const container = document.querySelector(modern ? 'main [data-chat-scrollport]' : 'chat-window #chat-history infinite-scroller[data-test-id="chat-history-container"]')
+    const rows = container?.querySelectorAll(modern ? 'article section[data-test-id=user-query]' : 'user-query')
     if (!container || container.scrollHeight <= container.clientHeight) return false
     if (typeof i === 'string') {
       const target = i === 'top' ? 0 : container.scrollHeight - container.clientHeight
@@ -27,5 +27,5 @@ export async function waitForPosition(page: Page, index: number | 'top' | 'botto
       if (container.scrollTop !== position || !query.isConnected) return false
     }
     return Math.abs(query.getBoundingClientRect().top - top - y) <= 1
-  }, index)
+  }, { i: index, modern })
 }

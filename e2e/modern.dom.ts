@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import { basename } from 'node:path'
+import { readFile, readdir } from 'node:fs/promises'
+import type { Page } from 'playwright-core'
+import { waitForPosition } from './position.dom.ts'
+import type { Step } from './report.ts'
+
+export async function modernFixture(): Promise<string> {
+  const path = process.env.GPK_SNAPSHOT
+  if (!path) return readFile(new URL('./modern.html', import.meta.url), 'utf8')
+  assert.ok(path.endsWith('.html'))
+  const html = await readFile(path, 'utf8')
+  const folder = path.replace(/\.html$/, '_files')
+  const files = await readdir(folder)
+  const styles = files.filter(name => /^index-[\w-]+\.css$/.test(name))
+  assert.equal(styles.length, 1)
+  const css = await readFile(folder + '/' + styles[0], 'utf8')
+  let body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<(?:link|base|iframe|meta)\b[^>]*>/gi, '')
+    .replace('</head>', () => '<style>' + css + '</style></head>')
+  for (const name of files.filter(file => file === 'images' || /^gemini_sparkle_aurora_\w+\.svg$/.test(file))) {
+    const mime = name === 'images' ? 'image/jpeg' : 'image/svg+xml'
+    const data = await readFile(folder + '/' + name)
+    body = body.replaceAll('src="./' + basename(folder) + '/' + name + '"',
+      'src="data:' + mime + ';base64,' + data.toString('base64') + '"')
+  }
+  return body
+}
+
+export function modernSteps(page: Page): Step[] {
+  const rows = page.locator('main article section[data-test-id=user-query]')
+  const items = page.locator('#gemini-toc-popover .toc-item-button')
+  return [
+    ['outline.prompts', async () => {
+      assert.equal(await rows.count(), 3)
+      await page.locator('#gemini-entry-icon').hover()
+      await items.nth(2).waitFor()
+      assert.equal(await items.count(), 3)
+      const prompts = await rows.locator('[data-testid=user-prompt-content]').allTextContents()
+      assert.equal(await page.evaluate(() => document.characterSet), 'UTF-8')
+      assert.equal(prompts.length, 3)
+      assert.deepEqual(await items.locator('.toc-item-text').allTextContents(), prompts)
+      const quote = await rows.last().locator('[data-testid=user-submitted-quote] span[dir]').innerText()
+      assert.equal(await items.last().locator('.toc-item-quote-text').innerText(), '"' + quote + '"')
+      if (process.env.GPK_SNAPSHOT) {
+        await items.first().hover()
+        await page.screenshot({ path: '.gpk-monitor/outline.png', animations: 'disabled' })
+      }
+    }],
+    ['outline.contrast', async () => {
+      const arrow = page.locator('.gemini-toc-jump-button').first()
+      const color = await arrow.evaluate(node => getComputedStyle(node).color)
+      assert.equal(color, 'rgb(232, 234, 237)')
+    }],
+    ['outline.jump', async () => {
+      await items.nth(1).click()
+      await waitForPosition(page, 1, true)
+    }],
+    ['outline.remount', async () => {
+      await page.evaluate(() => {
+        for (const selector of ['aside[data-test-id="side-nav"]', '[data-testid="chat-split-transcript-column"]']) {
+          const node = document.querySelector(selector)
+          if (!node) throw Error()
+          const copy = node.cloneNode(true)
+          if (!(copy instanceof HTMLElement)) throw Error()
+          copy.querySelectorAll('[data-test-id="gemini-power-kit-button"], #gemini-toc-controls, #gemini-toc-popover')
+            .forEach(control => control.remove())
+          node.replaceWith(copy)
+        }
+      })
+      await page.locator('#gemini-entry-icon').waitFor()
+      const entry = page.locator('aside [data-test-id="gemini-power-kit-button"]')
+      await entry.waitFor()
+      assert.equal(await entry.count(), 1)
+      const icon = await entry.locator('svg').boundingBox()
+      const label = await entry.locator('span').first().boundingBox()
+      assert.ok(icon && label && Math.abs(icon.y - label.y) < 8)
+    }],
+  ]
+}

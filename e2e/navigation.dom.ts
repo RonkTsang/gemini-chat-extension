@@ -18,8 +18,10 @@ async function setOutline(worker: Worker, value: unknown): Promise<void> {
   }, value)
 }
 
-export function navigationSteps(page: Page, worker: Worker, original: unknown): Step[] {
-  const chat = page.locator('chat-window')
+export function navigationSteps(page: Page, worker: Worker, original: unknown, modern = false): Step[] {
+  const last = modern ? 2 : 5
+  const position = (index: number | 'top' | 'bottom') => waitForPosition(page, index, modern)
+  const chat = page.locator(modern ? 'main [data-testid=chat-split-transcript-column]' : 'chat-window')
   const arrows = chat.locator('#gemini-toc-controls .gemini-toc-jump-button')
   const previous = arrows.filter({ hasText: '↑' })
   const next = arrows.filter({ hasText: '↓' })
@@ -32,31 +34,31 @@ export function navigationSteps(page: Page, worker: Worker, original: unknown): 
       assert.equal(await arrows.count(), 2)
     }],
     ['PN02.previous', async () => {
-      await chat.locator('#chat-history infinite-scroller[data-test-id="chat-history-container"]')
+      await chat.locator(modern ? '[data-chat-scrollport]' : '#chat-history infinite-scroller[data-test-id="chat-history-container"]')
         .evaluate(node => node.scrollTo({ top: node.scrollHeight, behavior: 'instant' }))
-      await waitForPosition(page, 'bottom')
+      await position('bottom')
       await previous.click()
-      await waitForPosition(page, 4)
+      await position(last - 1)
     }],
     ['PN03.next', async () => {
       await next.click()
-      await waitForPosition(page, 5)
+      await position(last)
     }],
     ['PN04.consecutive', async () => {
       await previous.dblclick()
-      await waitForPosition(page, 3)
+      await position(last - 2)
     }],
     ['PN05.top', async () => {
-      await previous.click({ clickCount: 3 })
-      await waitForPosition(page, 0)
+      if (last > 2) await previous.click({ clickCount: last - 2 })
+      await position(0)
       await previous.click()
-      await waitForPosition(page, 'top')
+      await position('top')
     }],
     ['PN06.bottom', async () => {
-      await next.click({ clickCount: 5 })
-      await waitForPosition(page, 5)
+      await next.click({ clickCount: last })
+      await position(last)
       await next.click()
-      await waitForPosition(page, 'bottom')
+      await position('bottom')
     }],
     ['PN07.collapsed', async () => {
       await entry.hover()
@@ -64,7 +66,7 @@ export function navigationSteps(page: Page, worker: Worker, original: unknown): 
       await page.mouse.move(1, 1)
       await popover.waitFor({ state: 'hidden' })
       await previous.click()
-      await waitForPosition(page, 4)
+      await position(last - 1)
     }],
     ['PN07.disabled', async () => {
       try {

@@ -38,3 +38,4 @@ jobs:
       - run: pnpm e2e
       - run: pnpm test:run e2e/
       - run: pnpm e2e:profiles
+      - run: pnpm e2e modern

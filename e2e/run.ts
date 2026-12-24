@@ -1,3 +1,4 @@
+import { modernFixture, modernSteps } from './modern.dom.ts'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, access } from 'node:fs/promises'
@@ -14,18 +15,21 @@ import { appUrl, sidebarSteps, diagnose } from './checks.ts'
 const [mode = 'fixture', ...profiles] = process.argv.slice(2)
 const root = resolve('.gpk-monitor')
 const extension = resolve(process.env.GPK_EXTENSION_DIR || '.output/chrome-mv3')
-const fixture = mode === 'fixture'
-const features = ['settings', 'bulk-delete', 'outline', 'navigation']
+const modern = mode === 'modern'
+const fixture = modern || mode === 'fixture'
+const features = modern
+  ? ['settings', 'outline', 'navigation']
+  : ['settings', 'bulk-delete', 'outline', 'navigation']
 const selected = features.filter(name => mode === name || mode === 'live' || fixture)
 const setup = mode === 'setup' || mode === 'bind'
-const targets = (fixture ? ['fixture'] : profiles).map(parseTarget).filter(target => target !== null)
+const targets = (fixture ? [mode] : profiles).map(parseTarget).filter(target => target !== null)
 const validMode = (fixture && profiles.length === 0)
   || (setup && profiles.length === 1)
   || (selected.length > 0 && !fixture && profiles.length > 0)
 if (!validMode
   || targets.length !== (fixture ? 1 : profiles.length)
   || targets.length !== new Set(targets.map(target => target.alias)).size) {
-  console.error('Usage: pnpm e2e [fixture | setup <alias> | bind <alias> | (live|settings|bulk-delete|outline|navigation) <profile[:slot]> ...]')
+  console.error('Usage: pnpm e2e [fixture | modern | setup <alias> | bind <alias> | (live|settings|bulk-delete|outline|navigation) <profile[:slot]> ...]')
   process.exit(2)
 }
 
@@ -38,6 +42,7 @@ async function run({ alias, profile: directory, path }: Target) {
   const evidence = async () => page && !page.isClosed() ? diagnose(page).catch(() => null) : null
   const { suite, finish } = reporter(root, report, evidence)
   const requested = setup ? ['settings', 'bulk-delete'] : selected
+  const outline = (page: Page) => modern ? modernSteps(page) : outlineSteps(page, fixture)
   const outlineFile = resolve(root, alias + '.outline')
   const profile = resolve(root, 'profiles', directory)
   const ready = resolve(root, 'profiles', alias + '.ready')
@@ -87,10 +92,10 @@ async function run({ alias, profile: directory, path }: Target) {
     if (actual.manifest_version !== 3 || report.version !== manifest.version) throw Error()
 
     if (fixture) {
-      const body = await readFile(new URL('./sidebar.html', import.meta.url), 'utf8')
+      const body = modern ? await modernFixture() : await readFile(new URL('./sidebar.html', import.meta.url), 'utf8')
       await context.setOffline(true)
       await context.route(/^https?:/, route => route.request().url() === appUrl
-        ? route.fulfill({ contentType: 'text/html', headers: { 'x-gpk-fixture': 'sidebar' }, body }) : route.abort())
+        ? route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'x-gpk-fixture': 'sidebar' }, body }) : route.abort())
     }
     step = 'navigation'
     page = await context.newPage()
@@ -159,18 +164,18 @@ async function run({ alias, profile: directory, path }: Target) {
       if (!response?.ok()) throw Error()
       await recheck(url)
       step = 'conversation.source'
-      await waitForConversation(active)
+      if (!modern) await waitForConversation(active)
     }
     await load(false)
     if (requested.includes('outline')) {
-      await suite('outline', outlineSteps(page, fixture))
+      await suite('outline', outline(page))
       await load(true)
-      await suite('outline.reload', outlineSteps(page, fixture))
+      await suite('outline.reload', outline(page))
     }
     if (requested.includes('navigation')) {
       if (report.checks.some(check => check.feature === 'outline.reload' && check.status === 'failed')) await load(true)
       await recheck(url)
-      await suite('navigation', navigationSteps(page, worker, enableChatOutline),
+      await suite('navigation', navigationSteps(page, worker, enableChatOutline, modern),
         enableChatOutlinePromptNavigation === false ? 'disabled' : undefined)
     }
   } catch (error) {

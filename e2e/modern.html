@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<style>
+body { margin:0; background:#181818; color:white }
+#gemini-full-app-root { display:flex }
+aside { width:288px }
+main { flex:1 }
+[data-chat-scrollport] { height:100vh; overflow:auto; scroll-padding-top:80px }
+article { max-width:708px; margin:auto; padding-top:56px }
+[data-test-id=model-response] { height:110vh }
+</style>
+<div id="gemini-full-app-root"><div data-root-style="dark" style="display:contents">
+  <aside data-test-id="side-nav" data-collapsed="false">
+    <nav><div><div><button data-test-id="settings-and-help-button">Settings</button></div></div></nav>
+  </aside>
+  <main data-lcp-region="island_host">
+    <div data-test-id="chat-container">
+      <div data-testid="chat-split-layout">
+        <div data-testid="chat-split-transcript-column">
+          <div data-chat-container>
+            <div data-chat-scrollport>
+              <article><div>
+                <div id="one"><div>
+                  <section data-test-id="user-query">
+                    <div data-testid="user-prompt-bubble"><div data-testid="user-prompt-content"><p>First prompt</p></div></div>
+                    <div data-testid="user-turn-actions">content_copy edit</div>
+                  </section>
+                  <section data-test-id="model-response">First answer</section>
+                </div></div>
+                <div id="two"><div>
+                  <section data-test-id="user-query">
+                    <div data-testid="user-prompt-bubble"><div data-testid="user-prompt-content"><p>Second prompt</p></div></div>
+                  </section>
+                  <section data-test-id="model-response">Second answer</section>
+                </div></div>
+                <div id="three" data-testid="latest-turn-exchange"><div>
+                  <section data-test-id="user-query">
+                    <div data-testid="user-submitted-quotes"><div data-testid="user-submitted-quote"><span aria-hidden="true">reply</span><div><span dir="ltr">Second answer</span></div></div></div>
+                    <div data-testid="user-prompt-bubble"><div data-testid="user-prompt-content"><p>Third prompt</p></div></div>
+                  </section>
+                  <section data-test-id="model-response">Third answer</section>
+                </div></div>
+              </div></article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
