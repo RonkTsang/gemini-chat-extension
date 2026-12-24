@@ -1,6 +1,30 @@
+const TRANSCRIPT = '[data-testid="chat-split-transcript-column"]'
+const TRANSCRIPT_PATH = `#gemini-full-app-root main [data-test-id="chat-container"] [data-testid="chat-split-layout"] ${TRANSCRIPT}`
+const SCROLLPORT = '[data-chat-scrollport]'
+const QUESTION = 'section[data-test-id="user-query"]'
+const PROMPT = '[data-testid="user-prompt-bubble"] [data-testid="user-prompt-content"]'
+
+function unique(root: ParentNode, selector: string): HTMLElement | undefined {
+  const matches = root.querySelectorAll<HTMLElement>(selector)
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+export function resolveTranscript(): HTMLElement | undefined {
+  return unique(document, TRANSCRIPT_PATH)
+}
+
+export function containsTranscript(node: Node): boolean {
+  return node instanceof Element && (node.matches(TRANSCRIPT) || !!node.querySelector(TRANSCRIPT))
+}
+
+export function readModernPrompt(query: HTMLElement): string | undefined {
+  if (!query.matches(QUESTION)) return
+  return unique(query, PROMPT)?.innerText.trim() ?? ''
+}
+
 const CHAT_HISTORY_SELECTOR = '#chat-history infinite-scroller[data-test-id="chat-history-container"]'
 const OUTLINE_QUERY_SELECTOR = 'user-query'
-const OUTLINE_CONTENT_SELECTOR = `${OUTLINE_QUERY_SELECTOR}, model-response, ${CHAT_HISTORY_SELECTOR}`
+const OUTLINE_CONTENT_SELECTOR = `${QUESTION}, ${SCROLLPORT}, ${PROMPT}, ${OUTLINE_QUERY_SELECTOR}, model-response, ${CHAT_HISTORY_SELECTOR}`
 
 export function isOutlineChatWindow(chatWindow: Element, pathname: string): boolean {
   return pathname !== '/images' && pathname !== '/images/' &&
@@ -8,12 +32,16 @@ export function isOutlineChatWindow(chatWindow: Element, pathname: string): bool
 }
 
 export function resolveOutlineScroller(chatWindow: HTMLElement): HTMLElement | undefined {
-  const scrollers = chatWindow.querySelectorAll<HTMLElement>(CHAT_HISTORY_SELECTOR)
-  return scrollers.length === 1 ? scrollers[0] : undefined
+  if (chatWindow.matches(TRANSCRIPT)) return unique(chatWindow, `[data-chat-container] ${SCROLLPORT}`)
+  return unique(chatWindow, CHAT_HISTORY_SELECTOR)
 }
 
 export function readOutlineQueries(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(OUTLINE_QUERY_SELECTOR))
+  const viewport = root.matches(TRANSCRIPT) ? resolveOutlineScroller(root) : root
+  if (!viewport) return []
+  if (!viewport.matches(SCROLLPORT)) return Array.from(root.querySelectorAll<HTMLElement>(OUTLINE_QUERY_SELECTOR))
+  const article = unique(viewport, 'article')
+  return article ? Array.from(article.querySelectorAll<HTMLElement>(QUESTION)) : []
 }
 
 export function containsOutlineContent(node: Node): boolean {
@@ -70,6 +98,10 @@ export function scrollToOutlineQuery(chatWindow: HTMLElement, query: HTMLElement
 }
 
 export function readSubmittedQuoteText(userQuery: Element): string {
+  if (userQuery.matches(QUESTION)) {
+    const quote = unique(userQuery, '[data-testid="user-submitted-quotes"] [data-testid="user-submitted-quote"]')
+    return quote ? unique(quote, 'span[dir]')?.textContent?.trim() ?? '' : ''
+  }
   const quotes = userQuery.querySelectorAll('.submitted-quote-in-query')
   return quotes.length === 1 ? quotes[0].textContent?.trim() ?? '' : ''
 }

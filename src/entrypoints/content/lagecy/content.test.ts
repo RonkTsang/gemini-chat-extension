@@ -100,3 +100,22 @@ it('summarizes attachment-only prompts and skips empty messages and model respon
   expect(rows[6].querySelectorAll('.toc-file-icon img')).toHaveLength(4)
   expect(rows[6].querySelector('.toc-file-icon-more')?.textContent).toBe('+1')
 })
+
+it('only mounts a unique transcript in the main split layout', async () => {
+  history.replaceState({}, '', '/app')
+  const column = '<div data-testid="chat-split-transcript-column"></div>'
+  document.body.innerHTML = `
+    <div id="gemini-full-app-root">
+      <aside>${column}</aside>
+      <main><div data-test-id="chat-container"><div data-testid="chat-split-layout">
+        ${column}
+      </div></div></main>
+    </div>`
+  await vi.waitFor(() => expect(document.querySelector('main #gemini-entry-icon')).toBeTruthy())
+  expect(document.querySelector('aside #gemini-entry-icon')).toBeNull()
+  const layout = document.querySelector('[data-testid="chat-split-layout"]')!
+  layout.append(document.querySelector('aside > div')!.cloneNode(true))
+  await vi.waitFor(() => expect(document.querySelectorAll('#gemini-entry-icon')).toHaveLength(0))
+  layout.lastElementChild?.remove()
+  await vi.waitFor(() => expect(document.querySelectorAll('#gemini-entry-icon')).toHaveLength(1))
+})

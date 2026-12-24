@@ -9,6 +9,7 @@ import { browser } from 'wxt/browser';
 import { i18nCache } from '@/utils/i18nCache'
 import { getOutlineSummary } from '../quick-follow-up/cards'
 import {
+  containsTranscript, resolveTranscript, readModernPrompt,
   containsOutlineContent, isOutlineChatWindow, readOutlineQueries,
   readSubmittedQuoteText, scrollToOutlineQuery,
 } from './dom'
@@ -128,9 +129,9 @@ function updateTocList(popover, chatWindow) {
     totalAttachments += actualVideoCount;
     
     // Attachment labels are not prompt text when Gemini omits the text node.
-    const fullTextToDisplay = promptText || (
-      submittedQuoteText || filePreview || totalAttachments > 0 ? '' : (query.innerText || '').trim()
-    );
+    const allowRawText = !submittedQuoteText && !filePreview && totalAttachments === 0;
+    const fullTextToDisplay = readModernPrompt(query) ??
+      (promptText || (allowRawText ? (query.innerText || '').trim() : ''));
     if (!fullTextToDisplay && !submittedQuoteText && !filePreview && totalAttachments === 0) {
       return; // Skip empty or unprocessed queries
     }
@@ -657,6 +658,8 @@ function destroyUI(chatWindow) {
   chatWindow.querySelector(':scope > #gemini-toc-controls')?.remove();
 }
 
+let activeTranscript: HTMLElement | undefined;
+
 function syncOutlineIn(node) {
   if (node.nodeType !== 1) return; // We only care about elements
 
@@ -668,6 +671,13 @@ function syncOutlineIn(node) {
     }
 
   };
+
+  if (node === document.body || containsTranscript(node)) {
+    const transcript = resolveTranscript();
+    if (activeTranscript && activeTranscript !== transcript) destroyUI(activeTranscript);
+    activeTranscript = transcript;
+    if (transcript) processChatWindow(transcript);
+  }
 
   // Case 1: The node itself is a chat-window
   if (node.matches('chat-window')) {
@@ -709,8 +719,12 @@ async function initializeLegacyMainExecution(): Promise<void> {
     isChatOutlineEnabled = safeParseBoolean(data.enableChatOutline)
     isPromptNavigationEnabled = data.enableChatOutlinePromptNavigation ?? true
 
-    // Create a persistent observer to watch for chat-window additions
+    // Reconcile a replaced split column once per mutation batch.
     const mainObserver = new MutationObserver((mutations) => {
+      if (mutations.some(mutation => [...mutation.removedNodes].some(containsTranscript))) {
+        syncOutlineIn(document.body)
+        return
+      }
       for (const mutation of mutations) {
         for (const addedNode of mutation.addedNodes) {
           if (addedNode.nodeType !== 1) continue

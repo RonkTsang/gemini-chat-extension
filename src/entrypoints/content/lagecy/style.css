@@ -14,7 +14,8 @@
 }
 
 body.dark-theme,
-:root[theme=dark] {
+:root[theme=dark],
+#gemini-full-app-root [data-root-style=dark] {
   --toc-bg-color: #2d2d2d;
   --toc-text-color: #e8eaed;
   --toc-hover-bg: #3a3a3a;
