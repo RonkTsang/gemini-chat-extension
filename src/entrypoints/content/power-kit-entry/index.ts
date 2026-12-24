@@ -1,3 +1,4 @@
+import { containsSidebar, MODERN_ROOT, MODERN_SETTINGS, MODERN_SIDEBAR, resolveModernSettings } from './dom'
 import { eventBus } from '@/utils/eventbus'
 import {
   createGeminiTooltip,
@@ -32,6 +33,8 @@ const getPowerKitIconSvg = (sizePx = DEFAULT_POWER_KIT_ICON_SIZE_PX) => {
 }
 
 const SYNC_RELATED_SELECTOR = [
+  MODERN_SETTINGS,
+  MODERN_SIDEBAR,
   `side-nav-action-button[data-test-id="${DESKTOP_SETTINGS_HOST_TEST_ID}"]`,
   `gem-icon-button[data-test-id="${DESKTOP_MAVATAR_SETTINGS_BUTTON_TEST_ID}"]`,
   `button[data-test-id="${DESKTOP_MAVATAR_SETTINGS_BUTTON_TEST_ID}"]`,
@@ -649,7 +652,45 @@ const ensureLegacyDesktopEntry = () => {
   return true
 }
 
-const ensureDesktopEntry = () => ensureDesktopMavatarEntry() || ensureLegacyDesktopEntry()
+let modernEntry: HTMLButtonElement | undefined
+
+const ensureModernEntry = (): boolean => {
+  const target = resolveModernSettings()
+  if (!target) {
+    modernEntry?.remove()
+    modernEntry = undefined
+    return false
+  }
+
+  const { sidebar, row, settings } = target
+  bindDesktopObservers(row, sidebar)
+  const collapsed = sidebar.dataset.collapsed === 'true'
+  if (!modernEntry) {
+    modernEntry = document.createElement('button')
+    modernEntry.type = 'button'
+    modernEntry.dataset.testId = DESKTOP_POWER_KIT_HOST_TEST_ID
+    modernEntry.setAttribute('aria-label', POWER_KIT_LABEL)
+    modernEntry.title = POWER_KIT_LABEL
+    modernEntry.innerHTML = getPowerKitIconSvg() + '<span></span>'
+    Object.assign(modernEntry.style, {
+      display: 'flex', alignItems: 'center', font: 'inherit', fontSize: '14px',
+    })
+    bindSettingsOpenHandler(modernEntry)
+  }
+  const button = modernEntry
+  setAttrIfDifferent(button, 'class', settings.className)
+  button.style.setProperty('--x-height', settings.style.getPropertyValue('--x-height'))
+  button.style.justifyContent = collapsed ? 'center' : 'flex-start'
+  button.style.gap = collapsed ? '0' : '12px'
+  button.style.paddingInline = collapsed ? '0' : '16px'
+  const label = button.querySelector('span')
+  if (label) setTextIfDifferent(label, collapsed ? '' : POWER_KIT_LABEL)
+  ensureBadgeDot(button, 'icon')
+  if (button.nextElementSibling !== row) row.before(button)
+  return true
+}
+
+const ensureDesktopEntry = () => ensureDesktopMavatarEntry() || ensureLegacyDesktopEntry() || ensureModernEntry()
 
 const decorateMobileEntry = (button: HTMLButtonElement, sourceClassName: string) => {
   setAttrIfDifferent(button, 'data-test-id', MOBILE_POWER_KIT_BUTTON_TEST_ID)
@@ -830,7 +871,7 @@ const bindDesktopObservers = (settingsHost: HTMLElement, attrTarget: Element = s
     })
     desktopSettingsAttrObserver.observe(attrTarget, {
       attributes: true,
-      attributeFilter: ['class'],
+      attributeFilter: ['class', 'data-collapsed'],
     })
     observedDesktopSettingsHost = attrTarget
   }
@@ -868,14 +909,15 @@ const bindLayoutObserver = (layoutRoot: Element) => {
     layoutObserver = null
   }
 
-  layoutObserver = new MutationObserver(() => {
+  const modern = layoutRoot.id === MODERN_ROOT
+  layoutObserver = new MutationObserver((mutations) => {
+    if (modern && !mutations.some(({ addedNodes, removedNodes }) =>
+      [...addedNodes, ...removedNodes].some(containsSidebar))) return
     ensureObserverBindings()
     scheduleSync()
   })
-  layoutObserver.observe(layoutRoot, {
-    childList: true,
-    attributes: true,
-    attributeFilter: ['class'],
+  layoutObserver.observe(layoutRoot, modern ? { childList: true, subtree: true } : {
+    childList: true, attributes: true, attributeFilter: ['class'],
   })
   observedLayoutRoot = layoutRoot
 }
@@ -898,12 +940,12 @@ const bindSideNavObserver = (sideNavRoot: Element) => {
 }
 
 const ensureObserverBindings = () => {
-  const layoutRoot = getLayoutRoot()
+  const layoutRoot = getLayoutRoot() ?? document.getElementById(MODERN_ROOT)
   if (layoutRoot) {
     bindLayoutObserver(layoutRoot)
   }
 
-  const sideNavRoot = getSideNavRoot()
+  const sideNavRoot = getSideNavRoot() ?? document.querySelector(MODERN_SIDEBAR)
   if (sideNavRoot) {
     bindSideNavObserver(sideNavRoot)
   } else if (sideNavObserver) {
@@ -968,6 +1010,7 @@ export const stopPowerKitEntry = () => {
   badgeVisible = false
   window.removeEventListener('beforeunload', stopPowerKitEntry)
   stopObservers()
+  modernEntry = undefined
   removeInjectedEntries()
   removeInjectedStyles()
 }

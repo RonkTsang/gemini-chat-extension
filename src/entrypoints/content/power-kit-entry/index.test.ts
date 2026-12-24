@@ -122,6 +122,30 @@ describe('power kit entry', () => {
     vi.clearAllMocks()
   })
 
+  it('tracks one modern Settings row and cleans up on ambiguity and stop', async () => {
+    const settings = '<div><button data-test-id="settings-and-help-button">Settings</button></div>'
+    document.body.innerHTML = `
+      <div id="gemini-full-app-root">
+        <aside data-test-id="side-nav" data-collapsed="false"><nav><div>${settings}</div></nav></aside>
+        <main>${settings}</main>
+      </div>`
+    const sidebar = document.querySelector('aside')!
+    const entry = () => document.querySelector<HTMLButtonElement>('[data-test-id="gemini-power-kit-button"]')
+    startPowerKitEntry()
+    expect(entry()?.textContent).toContain('Gemini Power kit')
+    entry()?.click()
+    expect(eventBus.emitSync).toHaveBeenCalledTimes(1)
+    sidebar.dataset.collapsed = 'true'
+    await vi.waitFor(() => expect(entry()?.textContent?.trim()).toBe(''))
+    const group = sidebar.querySelector('nav > div')!
+    group.append(group.lastElementChild!.cloneNode(true))
+    await vi.waitFor(() => expect(entry()).toBeNull())
+    group.lastElementChild?.remove()
+    await vi.waitFor(() => expect(entry()).toBeTruthy())
+    stopPowerKitEntry()
+    expect(entry()).toBeNull()
+  })
+
   it('renders an owned light-DOM entry before Settings in expanded mode', () => {
     startPowerKitEntry()
 
