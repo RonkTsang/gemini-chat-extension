@@ -981,7 +981,7 @@ it('keeps Lexical drafts intact when submission is unavailable and drops annotat
     id: 'p', template: 'Separate request', iconKey: 'sparkles', enabled: true,
     createdAt: '', updatedAt: '',
   }, source)).toBe(false)
-  expect(editor.firstElementChild).toBe(original)
+  expect(editor.contains(original)).toBe(true)
   expect(editor.querySelector('li')?.textContent).toBe('Preserve this')
   expect(controller.hasDraftCards()).toBe(true)
   const turn = document.querySelector('[data-model-response-turn-id]')!
@@ -989,4 +989,33 @@ it('keeps Lexical drafts intact when submission is unavailable and drops annotat
   await flushMutations()
   expect(controller.hasDraftCards()).toBe(false)
   expect(controller.add(source)).toBeNull()
+})
+
+it('retains the selection when Lexical rebuilds a nonempty draft and restores it on failed submit', async () => {
+  controller.stop()
+  window.history.replaceState({}, '', '/app')
+  document.body.innerHTML = readFileSync('e2e/modern.html', 'utf8')
+  controller = createFollowUpController(vi.fn())
+  controller.start()
+  const { editor } = resolveInput()!
+  const source = candidate('first')
+  source.scope = source.anchor.conversationId = getConversationScope()
+  expect(controller.add(source)).toBe('first')
+  editor.innerHTML = '<p><span data-lexical-text="true">Updated</span></p>'
+  await flushMutations()
+  expect(controller.hasDraftCards()).toBe(true)
+  expect(readRequest(editor)).toBe('Updated')
+  expect(editor.querySelector('[data-gpk-follow-prefix]')).toBeTruthy()
+  const submit = document.createElement('button')
+  submit.type = 'submit'
+  submit.dataset.testId = 'send-button'
+  editor.closest('form')!.append(submit)
+  vi.spyOn(submit, 'click').mockImplementation(() => { throw new Error('Send failed') })
+  expect(await controller.sendPromptSeparately({
+    id: 'p', template: 'Separate request', iconKey: 'sparkles', enabled: true,
+    createdAt: '', updatedAt: '',
+  }, source)).toBe(false)
+  expect(submit.click).toHaveBeenCalledOnce()
+  expect(controller.hasDraftCards()).toBe(true)
+  expect(readRequest(editor)).toBe('Updated')
 })

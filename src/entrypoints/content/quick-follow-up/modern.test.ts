@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { getAllMessages, getChatSummary, getLastModelMessage } from '@/utils/messageUtils'
 import { getContentEditor } from '@/utils/editorUtils'
-import { findCurrentChatWindow, getConversationScope, readRawQuery, resolveEditor, resolveMessageContent, writePrefix } from './dom'
+import { findCurrentChatWindow, getConversationScope, readRawQuery, resolveEditor, resolveMessageContent, readRequest, resolveInput, isReadyToSubmit, writePrefix } from './dom'
 
 beforeEach(() => {
   document.body.innerHTML = readFileSync('e2e/modern.html', 'utf8')
@@ -43,6 +43,9 @@ it('binds only a unique composer and settled answer text, leaving Lexical childr
   expect(getContentEditor()).toBe(editor)
   const initial = editor.innerHTML
   writePrefix(editor, [{ id: 'a', selectedText: 'answer', comment: 'comment', revision: 1 }])
+  expect(editor.querySelector('[data-gpk-follow-prefix]')?.textContent).toContain('> answer')
+  expect(editor.querySelector('[data-gpk-follow-sentinel]')).toBeTruthy()
+  writePrefix(editor, [])
   expect(editor.innerHTML).toBe(initial)
   editor.after(editor.cloneNode(true))
   expect(resolveEditor()).toBeNull()
@@ -74,4 +77,26 @@ it('excludes nested action labels from model text and accepts only a single sele
   body.insertAdjacentHTML('beforeend', '<button>Copy</button><span aria-hidden="true">icon</span>')
   expect(getAllMessages()[1]).toMatchObject({ content: 'First answer' })
   expect(resolveMessageContent(body.querySelector('button'), findCurrentChatWindow()!)).toBeNull()
+})
+
+it('reads two Lexical paragraphs separately from the hidden protocol and binds the same form submit', () => {
+  const editor = resolveEditor()!.editor
+  editor.innerHTML = '<p><span data-lexical-text="true">First</span></p><p><span data-lexical-text="true">Second</span></p>'
+  const first = editor.firstElementChild
+  const form = editor.closest('form')!
+  const submit = document.createElement('button')
+  submit.type = 'submit'
+  submit.dataset.testId = 'send-button'
+  form.append(submit)
+  expect(readRequest(editor)).toBe('First\nSecond')
+  writePrefix(editor, [{ id: 'a', selectedText: 'answer', comment: 'note', revision: 1 }])
+  expect(readRequest(editor)).toBe('First\nSecond')
+  expect(editor.querySelector('[data-gpk-follow-request]')?.textContent).toBe('## My request:')
+  expect(isReadyToSubmit(resolveInput()!)).toBe(true)
+  submit.disabled = true
+  expect(isReadyToSubmit(resolveInput()!)).toBe(false)
+  form.append(submit.cloneNode(true))
+  expect(resolveInput()).toBeNull()
+  writePrefix(editor, [])
+  expect(editor.firstElementChild).toBe(first)
 })

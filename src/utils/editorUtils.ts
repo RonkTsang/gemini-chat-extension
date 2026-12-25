@@ -261,7 +261,9 @@ export function getEditorContent(chatWindow?: Element): string {
 
   try {
     // Extract text content of all <p> tags
-    const paragraphs = editor.querySelectorAll('p');
+    const paragraphs = editor.querySelectorAll(isLexical(editor)
+      ? 'p:not([data-gpk-follow-prefix], [data-gpk-follow-sentinel], [data-gpk-follow-request])'
+      : 'p');
     const lines: string[] = [];
     
     paragraphs.forEach(p => {

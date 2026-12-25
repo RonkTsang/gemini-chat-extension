@@ -67,7 +67,12 @@ export function resolveEditor(chatWindow: Element | null = findCurrentChatWindow
 export function resolveInput(chatWindow: Element | null = findCurrentChatWindow()): InputBinding | null {
   const binding = resolveEditor(chatWindow)
   if (!binding) return null
-  if (isLexical(binding.editor)) return { ...binding, sendButton: null }
+  if (isLexical(binding.editor)) {
+    const form = binding.richTextarea
+    const buttons = form.querySelectorAll<HTMLButtonElement>('button[type="submit"][data-test-id="send-button"]')
+    if (buttons.length > 1 || (buttons.length && buttons[0].form !== form)) return null
+    return { ...binding, sendButton: buttons[0] ?? null }
+  }
   const buttons = binding.chatWindow.querySelectorAll<HTMLElement>(SEND_SELECTOR)
   if (buttons.length > 1) return null
   return { ...binding, sendButton: buttons[0] ?? null }
@@ -100,6 +105,11 @@ export function resolveNativeSubmitButton(binding: InputBinding): HTMLButtonElem
 export function isReadyToSubmit(binding: InputBinding): boolean {
   const button = binding.sendButton
   if (!button?.isConnected) return false
+  if (isLexical(binding.editor)) {
+    return button instanceof HTMLButtonElement && button.form === binding.richTextarea
+      && !button.matches(':disabled, [aria-disabled="true"]')
+      && binding.editor.getAttribute('contenteditable') === 'true'
+  }
   const interactive = button.matches('button') ? button : button.querySelector<HTMLButtonElement>('button')
   return button.classList.contains('submit')
     && button.getAttribute('aria-disabled') !== 'true'
@@ -118,10 +128,13 @@ function readPlainEditorChildren(editor: HTMLElement): string | null {
     && child.textContent?.trim() !== '')) return null
   const paragraphs = [...editor.children].filter((child): child is HTMLElement => !isOwnedNode(child))
   if (paragraphs.some(child => child.tagName !== 'P')) return null
+  const lexical = isLexical(editor)
   const lines: string[] = []
   for (const paragraph of paragraphs) {
     if ([...paragraph.childNodes].some(child => child.nodeType !== Node.TEXT_NODE
-      && !(child instanceof HTMLBRElement))) return null
+      && !(child instanceof HTMLBRElement)
+      && !(lexical && child instanceof HTMLSpanElement && child.matches('[data-lexical-text="true"]')
+        && child.childElementCount === 0))) return null
     if (paragraph.childNodes.length === 1 && paragraph.firstChild instanceof HTMLBRElement) {
       lines.push('')
       continue
@@ -152,7 +165,9 @@ export function hasEditorDraft(editor: HTMLElement): boolean {
 }
 
 export function captureRequestMatch(editor: HTMLElement): () => boolean {
-  const requestNodes = () => [...editor.childNodes].filter(node => !isOwnedNode(node))
+  // Lexical may rebuild the draft and drop the protocol nodes while waiting for submit.
+  const lexical = isLexical(editor)
+  const requestNodes = () => [...editor.childNodes].filter(node => lexical || !isOwnedNode(node))
   const snapshot = requestNodes().map(node => node.cloneNode(true))
   return () => {
     const current = requestNodes()
@@ -173,7 +188,6 @@ function makeHiddenNode(text: string, attribute: 'data-gpk-follow-prefix' | 'dat
 }
 
 export function syncRequestHeading(editor: HTMLElement, hasSelections: boolean): void {
-  if (isLexical(editor)) return
   const heading = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-request'))
   if (!hasSelections || !hasEditorDraft(editor)) {
     heading?.remove()
@@ -185,7 +199,6 @@ export function syncRequestHeading(editor: HTMLElement, hasSelections: boolean):
 }
 
 export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]): void {
-  if (isLexical(editor)) return
   const existingPrefix = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-prefix')) as HTMLElement | undefined
   const existingSentinels = new Map([...editor.children]
     .filter(node => node.hasAttribute('data-gpk-follow-sentinel'))
@@ -250,7 +263,6 @@ export function captureEditorDraft(editor: HTMLElement): EditorSnapshot {
 }
 
 export function restoreEditorDraft(editor: HTMLElement, snapshot: EditorSnapshot): boolean {
-  if (isLexical(editor)) return false
   if (readRequest(editor) !== '') return false
   replaceEditorContent(editor, snapshot.content.map(node => node.cloneNode(true)))
   return true
@@ -262,11 +274,15 @@ function replaceEditorContent(editor: HTMLElement, content: Node[]): void {
 }
 
 export function replaceRequestText(editor: HTMLElement, text: string): boolean {
-  if (isLexical(editor)) return false
   const fragment = document.createDocumentFragment()
   text.split('\n').forEach(line => {
     const paragraph = document.createElement('p')
-    paragraph.textContent = line
+    if (isLexical(editor)) {
+      const span = document.createElement('span')
+      span.dataset.lexicalText = 'true'
+      span.textContent = line
+      paragraph.append(line ? span : document.createElement('br'))
+    } else paragraph.textContent = line
     fragment.append(paragraph)
   })
   replaceEditorContent(editor, [...editor.childNodes].filter(isOwnedNode).concat([...fragment.childNodes]))

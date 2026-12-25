@@ -278,12 +278,22 @@ export function createFollowUpController(
       backup.cleared ||= readRequest(nextBinding.editor) === ''
       if (!restoreBackup()) observeBackupClear(backup)
     }
-    if (isLexical(nextBinding.editor)) return
     let composing = false
+    let canRepairPrefix = true
     const reconcileDraft = () => {
       if (!enabled || !isCurrentBinding(nextBinding) || composing) return
       const liveIds = new Set(currentSentinelIds(nextBinding.editor))
       const next = items.filter(item => liveIds.has(item.id))
+      const editor = nextBinding.editor
+      if (items.length && isLexical(editor) && (next.length !== items.length
+        || !editor.querySelector('[data-gpk-follow-prefix]')) && hasEditorDraft(editor)) {
+        // Limit repairs if the host repeatedly removes foreign nodes during rendering.
+        if (canRepairPrefix) {
+          canRepairPrefix = false
+          writePrefix(editor, items)
+        }
+        return
+      }
       if (next.length !== items.length) {
         historyAnchors.retire()
         items = next
@@ -293,13 +303,17 @@ export function createFollowUpController(
         syncRequestHeading(nextBinding.editor, items.length > 0)
       }
     }
+    const onInput = () => {
+      canRepairPrefix = true
+      reconcileDraft()
+    }
     const onCompositionStart = () => { composing = true }
     const onCompositionEnd = () => { composing = false; reconcileDraft() }
-    nextBinding.editor.addEventListener('input', reconcileDraft)
+    nextBinding.editor.addEventListener('input', onInput)
     nextBinding.editor.addEventListener('compositionstart', onCompositionStart)
     nextBinding.editor.addEventListener('compositionend', onCompositionEnd)
     editorInputCleanup = () => {
-      nextBinding.editor.removeEventListener('input', reconcileDraft)
+      nextBinding.editor.removeEventListener('input', onInput)
       nextBinding.editor.removeEventListener('compositionstart', onCompositionStart)
       nextBinding.editor.removeEventListener('compositionend', onCompositionEnd)
     }
@@ -332,6 +346,7 @@ export function createFollowUpController(
     clearBackup()
     items = []
     currentScope = scope
+    if (binding) writePrefix(binding.editor, [])
     syncCards()
     setUI({ mode: 'closed' })
   }
@@ -423,7 +438,7 @@ export function createFollowUpController(
   const sendFollowUp = async (): Promise<boolean> => {
     const currentBinding = resolveCurrentBinding()
     if (!started || !enabled || !currentBinding || !items.length || promptSend || followUpSend) return false
-    if (isLexical(currentBinding.editor)) {
+    if (isLexical(currentBinding.editor) && readRequest(currentBinding.editor) === null) {
       notice('quickFollow.multiSelection.sendFailed')
       return false
     }
@@ -481,7 +496,7 @@ export function createFollowUpController(
       return false
     }
     const { editor } = currentBinding
-    if (isLexical(editor)) {
+    if (isLexical(editor) && readRequest(editor) === null) {
       notice('quickFollow.multiSelection.sendFailed')
       return false
     }
