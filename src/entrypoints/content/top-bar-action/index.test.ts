@@ -76,6 +76,28 @@ describe('Theme top bar action', () => {
     vi.clearAllMocks()
   })
 
+  it('reacts to late desktop mode, uses the native slot and survives its replacement', async () => {
+    document.body.innerHTML = `<div id="gemini-full-app-root"><main>
+      <div data-test-id="chat-container"><div>
+        <div id="actions"><button>Account</button></div><div data-testid="chat-split-layout"></div>
+      </div></div>
+    </main></div>`
+    startTopBarAction()
+    startChatSettingsTopBarAction()
+    const chat = document.querySelector<HTMLElement>('[data-test-id=chat-container]')!
+    chat.dataset.headerMode = 'desktop-overlay'
+    const slot = document.querySelector('#actions')!
+    await vi.waitFor(() => expect(slot.querySelector(BUTTON_SELECTOR)).toBeTruthy())
+    slot.remove()
+    await vi.waitFor(() => expect(chat.querySelector(':scope > [data-gpk-desktop-tools]')).toBeTruthy())
+    chat.querySelector('[data-testid=chat-split-layout]')!.before(slot)
+    await vi.waitFor(() => expect(chat.querySelector(':scope > [data-gpk-desktop-tools]')).toBeNull())
+    expect(chat.querySelectorAll('[data-gpk-desktop-tools]')).toHaveLength(1)
+    expect(chat.querySelectorAll(BUTTON_SELECTOR)).toHaveLength(1)
+    chat.removeAttribute('data-header-mode')
+    await vi.waitFor(() => expect(chat.querySelector(BUTTON_SELECTOR)).toBeNull())
+  })
+
   it('binds one desktop fallback, follows a replaced chat and releases both shortcuts', async () => {
     document.body.innerHTML = '<div id="gemini-full-app-root"><main></main></div>'
     const main = document.querySelector('main')!

@@ -1,4 +1,4 @@
-import { changesDesktopChat, desktopChat, TOOLBAR } from './dom'
+import { changesDesktopChat, desktopActions, desktopChat, TOOLBAR } from './dom'
 import chatWidthIconSvg from '@/assets/chat-width.svg?raw'
 import { eventBus } from '@/utils/eventbus'
 import { tt } from '@/utils/i18n'
@@ -95,13 +95,18 @@ const setAttributeIfDifferent = (
 function resolveMount(): HTMLElement | null {
   const native = getRightSection()
   const chat = native ? null : desktopChat()
-  const existing = document.querySelector<HTMLElement>(TOOLBAR)
-  if (existing && existing.parentElement !== chat) existing.remove()
-  if (!chat) return native
-  if (existing?.parentElement === chat) return existing
-  const mount = document.createElement('div')
-  mount.dataset.gpkDesktopTools = ''
-  chat.append(mount)
+  const [existing, ...duplicates] = document.querySelectorAll<HTMLElement>(TOOLBAR)
+  duplicates.forEach(node => node.remove())
+  if (!chat) {
+    existing?.remove()
+    return native
+  }
+  const actions = desktopActions(chat)
+  const host = actions ?? chat
+  const mount = existing ?? document.createElement('div')
+  const placement = actions ? 'native' : 'overlay'
+  if (mount.dataset.gpkDesktopTools !== placement) mount.dataset.gpkDesktopTools = placement
+  if (mount.parentElement !== host || (actions && host.firstElementChild !== mount)) host.prepend(mount)
   return mount
 }
 
@@ -119,6 +124,7 @@ ${TOOLBAR} {
   gap: 4px;
   z-index: 10;
 }
+${TOOLBAR}[data-gpk-desktop-tools="native"] { position: static; align-items: center; }
 ${TOOLBAR} button { box-sizing: border-box; }
 
 ${ALL_ENTRY_SELECTOR} {
@@ -313,6 +319,8 @@ function bindBootstrapObserver(): void {
     if (getAppRoot() || changesDesktopChat(records)) scheduleReconcile()
   })
   bootstrapObserver.observe(document.documentElement, {
+    attributeFilter: ['data-header-mode', 'data-test-id', 'data-testid'],
+    attributeOldValue: true,
     childList: true,
     subtree: true,
   })

@@ -122,6 +122,28 @@ describe('power kit entry', () => {
     vi.clearAllMocks()
   })
 
+  it('mounts in the footer even without a settings button', () => {
+    document.body.innerHTML = `<div id="gemini-full-app-root">
+      <aside data-test-id="side-nav"><div><footer><div><div></div></div></footer></div></aside></div>`
+    startPowerKitEntry()
+    expect(document.querySelector('footer [data-gpk-tour="settings-entry"]')).toBeTruthy()
+  })
+
+  it('prefers a late footer column over the settings row without a login marker', async () => {
+    document.body.innerHTML = `<div id="gemini-full-app-root">
+      <aside data-test-id="side-nav"><div>
+        <nav><div><div><button data-test-id="settings-and-help-button"></button></div></div></nav>
+      </div></aside></div>`
+    startPowerKitEntry()
+    const entry = document.querySelector('[data-gpk-tour="settings-entry"]')!
+    const footer = document.createElement('footer')
+    footer.innerHTML = '<div><div><button>Account</button></div></div>'
+    document.querySelector('aside > div')!.append(footer)
+    await vi.waitFor(() => expect(footer.querySelector('div > div')?.firstElementChild).toBe(entry))
+    footer.remove()
+    await vi.waitFor(() => expect(entry.closest('nav')).toBeTruthy())
+  })
+
   it('tracks one modern Settings row and cleans up on ambiguity and stop', async () => {
     const settings = '<div><button data-test-id="settings-and-help-button">Settings</button></div>'
     document.body.innerHTML = `

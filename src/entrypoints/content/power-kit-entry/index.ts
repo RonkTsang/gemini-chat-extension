@@ -1,4 +1,4 @@
-import { containsSidebar, MODERN_ROOT, MODERN_SETTINGS, MODERN_SIDEBAR, resolveModernSettings } from './dom'
+import { containsSidebar, MODERN_ROOT, MODERN_SETTINGS, MODERN_SIDEBAR, resolveModernEntry } from './dom'
 import { eventBus } from '@/utils/eventbus'
 import {
   createGeminiTooltip,
@@ -35,6 +35,7 @@ const getPowerKitIconSvg = (sizePx = DEFAULT_POWER_KIT_ICON_SIZE_PX) => {
 const SYNC_RELATED_SELECTOR = [
   MODERN_SETTINGS,
   MODERN_SIDEBAR,
+  'footer',
   `side-nav-action-button[data-test-id="${DESKTOP_SETTINGS_HOST_TEST_ID}"]`,
   `gem-icon-button[data-test-id="${DESKTOP_MAVATAR_SETTINGS_BUTTON_TEST_ID}"]`,
   `button[data-test-id="${DESKTOP_MAVATAR_SETTINGS_BUTTON_TEST_ID}"]`,
@@ -655,15 +656,15 @@ const ensureLegacyDesktopEntry = () => {
 let modernEntry: HTMLButtonElement | undefined
 
 const ensureModernEntry = (): boolean => {
-  const target = resolveModernSettings()
+  const target = resolveModernEntry()
   if (!target) {
     modernEntry?.remove()
     modernEntry = undefined
     return false
   }
 
-  const { sidebar, row, settings } = target
-  bindDesktopObservers(row, sidebar)
+  const { sidebar, anchor, inFooter, settings } = target
+  bindDesktopObservers(anchor, sidebar)
   const collapsed = sidebar.dataset.collapsed === 'true'
   if (!modernEntry) {
     modernEntry = document.createElement('button')
@@ -678,15 +679,23 @@ const ensureModernEntry = (): boolean => {
     bindSettingsOpenHandler(modernEntry)
   }
   const button = modernEntry
-  setAttrIfDifferent(button, 'class', settings.className)
-  button.style.setProperty('--x-height', settings.style.getPropertyValue('--x-height'))
+  setAttrIfDifferent(button, 'class', settings?.className ?? '')
+  button.style.width = settings ? '' : '100%'
+  button.style.height = settings ? '' : '32px'
+  button.style.background = settings ? '' : 'transparent'
+  button.style.color = settings ? '' : 'inherit'
+  button.style.border = settings ? '' : '0'
+  button.style.cursor = 'pointer'
+  button.style.setProperty('--x-height', settings?.style.getPropertyValue('--x-height') ?? '')
   button.style.justifyContent = collapsed ? 'center' : 'flex-start'
   button.style.gap = collapsed ? '0' : '12px'
   button.style.paddingInline = collapsed ? '0' : '16px'
   const label = button.querySelector('span')
   if (label) setTextIfDifferent(label, collapsed ? '' : POWER_KIT_LABEL)
   ensureBadgeDot(button, 'icon')
-  if (button.nextElementSibling !== row) row.before(button)
+  if (inFooter) {
+    if (anchor.firstElementChild !== button) anchor.prepend(button)
+  } else if (button.nextElementSibling !== anchor) anchor.before(button)
   return true
 }
 
@@ -771,6 +780,7 @@ const shouldHandleMutation = (mutation: MutationRecord): boolean => {
   if (isInsidePowerKitEntry(mutation.target)) return false
 
   const targetElement = resolveMutationTarget(mutation.target)
+  if (targetElement?.closest('aside[data-test-id="side-nav"] footer')) return true
   if (targetElement && elementMatchesRelatedSelector(targetElement)) {
     return true
   }
