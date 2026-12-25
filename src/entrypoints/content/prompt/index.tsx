@@ -1,3 +1,4 @@
+import { LEXICAL, resolveLexicalEditor, resolveTranscript } from '../lagecy/dom'
 
 import { createRoot, Root } from "react-dom/client"
 import { StrictMode } from "react"
@@ -8,25 +9,34 @@ let root: Root | null = null
 let container: HTMLDivElement | null = null
 let observer: MutationObserver | null = null
 let remountTimeout: NodeJS.Timeout | null = null
+const MODE_BUTTON = '[data-test-id="bard-mode-menu-button"]'
 const PROMPT_CONTAINER_ID = 'gemini-prompt-button-container'
 
 type PromptContext = {
-  toolboxDrawer: HTMLElement
+  anchor: HTMLElement
+  before: boolean
   inputAreaRoot: HTMLElement | null
   inputAreaV2: HTMLElement | null
   textInputField: HTMLElement | null
 }
 
 const findPromptContext = (): PromptContext | null => {
-  const toolboxDrawer = document.querySelector('toolbox-drawer') as HTMLElement | null
-  if (!toolboxDrawer) return null
+  const anchor = document.querySelector('toolbox-drawer') as HTMLElement | null
+  if (!anchor) {
+    const root = resolveTranscript()
+    const form = root && resolveLexicalEditor(root)?.closest('form')
+    const rows = form?.querySelectorAll<HTMLElement>(`:scope > div > div > div:has(${MODE_BUTTON})`)
+    if (rows?.length !== 1) return null
+    return { anchor: rows[0], before: true, inputAreaRoot: null, inputAreaV2: null, textInputField: null }
+  }
 
-  const inputAreaRoot = toolboxDrawer.closest<HTMLElement>('[data-node-type="input-area"]')
-  const inputAreaV2 = toolboxDrawer.closest<HTMLElement>('input-area-v2')
+  const inputAreaRoot = anchor.closest<HTMLElement>('[data-node-type="input-area"]')
+  const inputAreaV2 = anchor.closest<HTMLElement>('input-area-v2')
   const textInputField = inputAreaRoot?.querySelector<HTMLElement>('.text-input-field') ?? null
 
   return {
-    toolboxDrawer,
+    anchor,
+    before: false,
     inputAreaRoot,
     inputAreaV2,
     textInputField,
@@ -45,15 +55,16 @@ const isSingleLineInputMode = (context: PromptContext) => {
 
 const isPromptContainerValid = (
   existingContainer: HTMLElement,
-  toolboxDrawer: HTMLElement,
+  { anchor, before }: PromptContext,
 ) => {
   return existingContainer.isConnected
-    && existingContainer.parentElement === toolboxDrawer.parentElement
-    && toolboxDrawer.nextElementSibling === existingContainer
+    && existingContainer.parentElement === anchor.parentElement
+    && (before ? anchor.previousElementSibling : anchor.nextElementSibling) === existingContainer
 }
 
 const isRelevantElement = (element: Element) => {
   if (element.id === PROMPT_CONTAINER_ID) return true
+  if (element.matches(`${LEXICAL}, ${MODE_BUTTON}`) || element.querySelector(`${LEXICAL}, ${MODE_BUTTON}`)) return true
   if (element.matches('toolbox-drawer, input-area-v2, [data-node-type="input-area"], .text-input-field, .single-line-format')) {
     return true
   }
@@ -63,7 +74,7 @@ const isRelevantElement = (element: Element) => {
 
 const hasRelevantMutation = (mutation: MutationRecord) => {
   if (mutation.type === 'attributes') {
-    return mutation.target instanceof Element && isRelevantElement(mutation.target)
+    return mutation.target instanceof Element && mutation.target.matches('input-area-v2, .text-input-field, .single-line-format')
   }
 
   if (mutation.type !== 'childList') return false
@@ -90,12 +101,10 @@ const insertPromptButton = (forceRemount = false) => {
     return false
   }
 
-  const { toolboxDrawer } = context
-
   // Check existing button status
   const existingContainer = document.getElementById(PROMPT_CONTAINER_ID) as HTMLDivElement | null
   if (existingContainer && !forceRemount) {
-    if (isPromptContainerValid(existingContainer, toolboxDrawer)) {
+    if (isPromptContainerValid(existingContainer, context)) {
       return true
     }
     cleanup()
@@ -105,8 +114,7 @@ const insertPromptButton = (forceRemount = false) => {
   container = document.createElement('div')
   container.id = PROMPT_CONTAINER_ID
   
-  // Insert after toolbox-drawer
-  toolboxDrawer.parentNode?.insertBefore(container, toolboxDrawer.nextSibling)
+  context.anchor.insertAdjacentElement(context.before ? 'beforebegin' : 'afterend', container)
 
   // React rendering
   root = createRoot(container)
@@ -143,15 +151,13 @@ const ensurePromptButton = () => {
     return false
   }
 
-  const { toolboxDrawer } = context
-
   // Check if remounting is needed
   const existingContainer = document.getElementById(PROMPT_CONTAINER_ID)
   if (!existingContainer || !existingContainer.isConnected) {
     return insertPromptButton(true)
   }
 
-  if (!isPromptContainerValid(existingContainer, toolboxDrawer)) {
+  if (!isPromptContainerValid(existingContainer, context)) {
     cleanup()
     return insertPromptButton(true)
   }

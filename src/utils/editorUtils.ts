@@ -1,3 +1,6 @@
+import { isTranscript, resolveLexicalEditor, resolveTranscript } from '@/entrypoints/content/lagecy/dom'
+import { appendLexicalText, isLexical } from '@/entrypoints/content/quick-follow-up/lexical'
+
 /**
  * Editor utilities for user message editing in Gemini interface
  * Based on input.html DOM structure analysis
@@ -34,6 +37,9 @@ export interface DetailedButtonStatus {
 export function getContentEditor(chatWindow?: Element): HTMLElement | null {
   const container = chatWindow || document.querySelector('chat-window') || document;
   
+  const transcript = container === document ? resolveTranscript() : container
+  if (transcript && isTranscript(transcript)) return resolveLexicalEditor(transcript) ?? null
+
   // Find rich text editor: editable div under rich-textarea
   const editor = container.querySelector('rich-textarea .ql-editor.textarea.new-input-ui[contenteditable="true"]') as HTMLElement;
   
@@ -173,6 +179,7 @@ export function insertTextToEditor(text: string, chatWindow?: Element): boolean 
   }
 
   try {
+    if (isLexical(editor)) return false
     // Clear existing content
     editor.innerHTML = '';
     
@@ -228,6 +235,7 @@ export function appendTextToEditor(text: string, chatWindow?: Element): boolean 
   }
 
   try {
+    if (isLexical(editor)) return appendLexicalText(editor, text)
     // Get existing content
     const existingContent = getEditorContent(chatWindow);
     const newContent = existingContent ? `${existingContent}\n${text}` : text;

@@ -963,3 +963,30 @@ describe('Follow-up lifecycle regressions', () => {
     expect(controller.hasDraftCards()).toBe(false)
   })
 })
+
+it('keeps Lexical drafts intact when submission is unavailable and drops annotations on a new /app conversation', async () => {
+  controller.stop()
+  window.history.replaceState({}, '', '/app')
+  document.body.innerHTML = readFileSync('e2e/modern.html', 'utf8')
+  controller = createFollowUpController(vi.fn())
+  controller.start()
+  const { editor } = resolveInput()!
+  editor.innerHTML = '<p>Own draft</p><ul><li>Preserve this</li></ul>'
+  const original = editor.firstElementChild
+  const source = candidate('first')
+  source.scope = source.anchor.conversationId = getConversationScope()
+  expect(controller.add(source)).toBe('first')
+  expect(await controller.requestSend()).toBe(false)
+  expect(await controller.sendPromptSeparately({
+    id: 'p', template: 'Separate request', iconKey: 'sparkles', enabled: true,
+    createdAt: '', updatedAt: '',
+  }, source)).toBe(false)
+  expect(editor.firstElementChild).toBe(original)
+  expect(editor.querySelector('li')?.textContent).toBe('Preserve this')
+  expect(controller.hasDraftCards()).toBe(true)
+  const turn = document.querySelector('[data-model-response-turn-id]')!
+  turn.setAttribute('data-model-response-turn-id', 'another-session')
+  await flushMutations()
+  expect(controller.hasDraftCards()).toBe(false)
+  expect(controller.add(source)).toBeNull()
+})

@@ -130,7 +130,7 @@ function updateTocList(popover, chatWindow) {
     
     // Attachment labels are not prompt text when Gemini omits the text node.
     const allowRawText = !submittedQuoteText && !filePreview && totalAttachments === 0;
-    const fullTextToDisplay = readModernPrompt(query) ??
+    const fullTextToDisplay = summary.selectionCount ? summary.questionText : readModernPrompt(query) ??
       (promptText || (allowRawText ? (query.innerText || '').trim() : ''));
     if (!fullTextToDisplay && !submittedQuoteText && !filePreview && totalAttachments === 0) {
       return; // Skip empty or unprocessed queries

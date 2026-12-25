@@ -36,3 +36,14 @@
 .text {
   /* Inherits styles from button */
 }
+
+:global(#gemini-full-app-root) .button {
+  padding: 6px;
+  height: 32px;
+  width: 32px;
+}
+
+:global(#gemini-full-app-root) .text {
+  position: absolute;
+  clip-path: inset(50%);
+}

@@ -1,3 +1,8 @@
+import {
+  COMPOSER_DOCK, LEXICAL, PROMPT, QUESTION, RESPONSE, RESPONSE_BODY, TRANSCRIPT,
+  anonymousTurnId, isTranscript, resolveLexicalEditor, resolveTranscript, resolveTurns, responseBody,
+} from '../lagecy/dom'
+import { appendLexicalText, isLexical } from './lexical'
 import { extractGeminiAccountRoutePrefix } from '@/utils/geminiAccountRoute'
 import { REQUEST_HEADER, serializePrefix, type QuoteAnchor, type SelectionItem } from './protocol'
 
@@ -35,10 +40,20 @@ export function hideNativeAskMenu(): () => void {
 export function getConversationScope(locationPath = window.location.pathname): string {
   const pathname = new URL(locationPath, window.location.origin).pathname
   const accountPrefix = extractGeminiAccountRoutePrefix(pathname)
-  return pathname.slice(accountPrefix.length).match(/^\/app\/([^/]+)/)?.[1] ?? 'new-chat'
+  const path = pathname.slice(accountPrefix.length)
+  const id = path.match(/^\/app\/([^/]+)/)?.[1]
+  if (id) return id
+  const turn = path === '/app' || path === '/app/' ? anonymousTurnId() : undefined
+  return turn ? `anonymous:${turn}` : 'new-chat'
 }
 
-export function resolveEditor(chatWindow: Element | null = document.querySelector('chat-window')): EditorBinding | null {
+export function resolveEditor(chatWindow: Element | null = findCurrentChatWindow()): EditorBinding | null {
+  if (!chatWindow) return null
+  if (isTranscript(chatWindow)) {
+    const editor = resolveLexicalEditor(chatWindow)
+    const richTextarea = editor?.closest('form')
+    return editor && richTextarea ? { chatWindow, editor, richTextarea } : null
+  }
   if (!(chatWindow instanceof HTMLElement)) return null
   const editors = chatWindow.querySelectorAll<HTMLElement>(INPUT_SELECTOR)
   if (editors.length !== 1) return null
@@ -49,20 +64,28 @@ export function resolveEditor(chatWindow: Element | null = document.querySelecto
   return { chatWindow, richTextarea, editor }
 }
 
-export function resolveInput(chatWindow: Element | null = document.querySelector('chat-window')): InputBinding | null {
+export function resolveInput(chatWindow: Element | null = findCurrentChatWindow()): InputBinding | null {
   const binding = resolveEditor(chatWindow)
   if (!binding) return null
+  if (isLexical(binding.editor)) return { ...binding, sendButton: null }
   const buttons = binding.chatWindow.querySelectorAll<HTMLElement>(SEND_SELECTOR)
   if (buttons.length > 1) return null
   return { ...binding, sendButton: buttons[0] ?? null }
 }
 
 export function resolveInputContainer(chatWindow: Element): HTMLElement | null {
-  const containers = chatWindow.querySelectorAll<HTMLElement>('input-container')
+  const containers = chatWindow.querySelectorAll<HTMLElement>(isTranscript(chatWindow) ? COMPOSER_DOCK : 'input-container')
   return containers.length === 1 ? containers[0] : null
 }
 
 export function resolveMessageContent(target: Element | null, chatWindow: Element): Element | null {
+  if (isTranscript(chatWindow)) {
+    const section = target?.closest<HTMLElement>(RESPONSE)
+    if (!section || section.getAttribute('data-turn-status') !== 'settled'
+      || !resolveTurns(chatWindow, RESPONSE).includes(section)) return null
+    const body = responseBody(section)
+    return body?.contains(target) && !target?.closest('button, [aria-hidden="true"]') ? body : null
+  }
   const content = target?.closest('message-content') ?? null
   return content && chatWindow.contains(content) ? content : null
 }
@@ -150,6 +173,7 @@ function makeHiddenNode(text: string, attribute: 'data-gpk-follow-prefix' | 'dat
 }
 
 export function syncRequestHeading(editor: HTMLElement, hasSelections: boolean): void {
+  if (isLexical(editor)) return
   const heading = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-request'))
   if (!hasSelections || !hasEditorDraft(editor)) {
     heading?.remove()
@@ -161,6 +185,7 @@ export function syncRequestHeading(editor: HTMLElement, hasSelections: boolean):
 }
 
 export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]): void {
+  if (isLexical(editor)) return
   const existingPrefix = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-prefix')) as HTMLElement | undefined
   const existingSentinels = new Map([...editor.children]
     .filter(node => node.hasAttribute('data-gpk-follow-sentinel'))
@@ -199,6 +224,7 @@ export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]
 }
 
 export function appendRequestText(editor: HTMLElement, text: string): boolean {
+  if (isLexical(editor)) return appendLexicalText(editor, text)
   const original = readRequest(editor)
   if (original === null) return false
   const next = original ? `${original}\n${text}` : text
@@ -224,6 +250,7 @@ export function captureEditorDraft(editor: HTMLElement): EditorSnapshot {
 }
 
 export function restoreEditorDraft(editor: HTMLElement, snapshot: EditorSnapshot): boolean {
+  if (isLexical(editor)) return false
   if (readRequest(editor) !== '') return false
   replaceEditorContent(editor, snapshot.content.map(node => node.cloneNode(true)))
   return true
@@ -235,6 +262,7 @@ function replaceEditorContent(editor: HTMLElement, content: Node[]): void {
 }
 
 export function replaceRequestText(editor: HTMLElement, text: string): boolean {
+  if (isLexical(editor)) return false
   const fragment = document.createDocumentFragment()
   text.split('\n').forEach(line => {
     const paragraph = document.createElement('p')
@@ -281,13 +309,17 @@ export function captureCandidate(range: Range, messageContent: Element, position
   const startOffset = startRange.toString().length
   const messageText = messageContent.textContent ?? ''
   const endOffset = startOffset + text.length
+  const selection = window.getSelection()
+  // The rendered selection keeps line breaks between list items. Anchor offsets use raw text.
+  const displayText = messageContent.matches(RESPONSE_BODY) && selection?.rangeCount === 1
+    && selection.getRangeAt(0) === range ? selection.toString() || text : text
   const quoteId = globalThis.crypto?.randomUUID?.() ?? `quote-${Date.now()}-${Math.random().toString(36).slice(2)}`
   if (!messageContent.id && !messageContent.hasAttribute('data-gpk-quote-source-id')) {
     messageContent.setAttribute('data-gpk-quote-source-id', `gpk-message-${quoteId}`)
   }
 
   return {
-    text,
+    text: displayText,
     position,
     scope: getConversationScope(),
     anchor: {
@@ -304,9 +336,7 @@ export function captureCandidate(range: Range, messageContent: Element, position
 }
 
 export function readRawQuery(userQuery: Element): string | null {
-  const queryText = userQuery.querySelector('.query-text')
-  if (!queryText) return null
-  const lines = queryText.querySelectorAll<HTMLElement>('p.query-text-line')
+  const lines = readQueryLines(userQuery)
   if (!lines.length) return null
   return [...lines].filter(line => !line.hasAttribute('data-gpk-follow-display'))
     .map(readQueryLineText).join('\n')
@@ -335,20 +365,22 @@ function readQueryLineText(line: HTMLElement): string {
 }
 
 export function listUserQueries(chatWindow: Element): Element[] {
-  return [...chatWindow.querySelectorAll('user-query')]
+  return isTranscript(chatWindow) ? resolveTurns(chatWindow, QUESTION) : [...chatWindow.querySelectorAll('user-query')]
 }
+
+const QUERY_SELECTOR = `user-query, ${QUESTION}`
 
 export function queriesAffectedBy(records: readonly MutationRecord[], root: Element): Set<Element> {
   const result = new Set<Element>()
   for (const record of records) {
     const target = record.target instanceof Element ? record.target : record.target.parentElement
-    const closest = target?.closest('user-query')
+    const closest = target?.closest(QUERY_SELECTOR)
     if (closest && root.contains(closest)) result.add(closest)
     for (const node of record.addedNodes) {
       if (!(node instanceof Element)) continue
-      if (node.matches('user-query')) result.add(node)
-      node.querySelectorAll('user-query').forEach(query => result.add(query))
-      const parent = node.closest('user-query')
+      if (node.matches(QUERY_SELECTOR)) result.add(node)
+      node.querySelectorAll(QUERY_SELECTOR).forEach(query => result.add(query))
+      const parent = node.closest(QUERY_SELECTOR)
       if (parent && root.contains(parent)) result.add(parent)
     }
   }
@@ -359,19 +391,25 @@ export function removedUserQueries(records: readonly MutationRecord[]): Element[
   const result = new Set<Element>()
   for (const record of records) for (const node of record.removedNodes) {
     if (!(node instanceof Element)) continue
-    if (node.matches('user-query')) result.add(node)
-    node.querySelectorAll('user-query').forEach(query => result.add(query))
+    if (node.matches(QUERY_SELECTOR)) result.add(node)
+    node.querySelectorAll(QUERY_SELECTOR).forEach(query => result.add(query))
   }
   return [...result]
 }
 
 export function chatWindowAddedOrRemoved(records: readonly MutationRecord[]): boolean {
   return records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
-    node instanceof Element && (node.matches('chat-window') || node.querySelector('chat-window'))))
+    node instanceof Element && (node.matches(`chat-window, ${TRANSCRIPT}`) || node.querySelector(`chat-window, ${TRANSCRIPT}`))))
+}
+
+export function responseIdentityChanged(records: readonly MutationRecord[]): boolean {
+  return records.some(record => record.attributeName === 'data-model-response-turn-id'
+    || [...record.addedNodes, ...record.removedNodes].some(node =>
+      node instanceof Element && (node.matches(RESPONSE_BODY) || node.querySelector(RESPONSE_BODY))))
 }
 
 export function editorStructureChanged(records: readonly MutationRecord[]): boolean {
-  const selector = 'rich-textarea, .ql-editor.textarea.new-input-ui[contenteditable]'
+  const selector = `rich-textarea, .ql-editor.textarea.new-input-ui[contenteditable], ${LEXICAL}`
   const isInput = (element: Element) => element.matches(selector) || !!element.querySelector(selector)
   return records.some(record => {
     if (record.type !== 'childList') return false
@@ -389,7 +427,8 @@ export function currentSentinelIds(editor: Element): string[] {
 
 export function findCurrentChatWindow(): HTMLElement | null {
   const matches = document.querySelectorAll<HTMLElement>('chat-window')
-  return matches.length === 1 ? matches[0] : null
+  if (matches.length) return matches.length === 1 ? matches[0] : null
+  return resolveTranscript() ?? null
 }
 
 export function findSelectionMarkerHost(): HTMLElement | null {
@@ -399,6 +438,7 @@ export function findSelectionMarkerHost(): HTMLElement | null {
   if (!host) return null
 
   // Keep markers in the composer's stacking context so it can cover them during scrolling.
+  if (chatWindow && isTranscript(chatWindow)) return host
   if (host === chatWindow) return host
   return host.parentElement === chatWindow && host.matches('div:has(> chat-window-content)')
     ? host
@@ -427,9 +467,9 @@ export function jumpToQuoteSource(query: Element, selectionIndex: number): boole
 
 function resolveQuoteAnchorSource(anchor: QuoteAnchor): Element | null {
   if (!anchor.sourceMessageId || anchor.conversationId !== getConversationScope()) return null
-  const chat = document.querySelector('chat-window')
+  const chat = findCurrentChatWindow()
   if (!chat) return null
-  const sources = [...chat.querySelectorAll('message-content')].filter(message =>
+  const sources = [...chat.querySelectorAll(isTranscript(chat) ? RESPONSE_BODY : 'message-content')].filter(message =>
     message.id === anchor.sourceMessageId || message.getAttribute('data-gpk-quote-source-id') === anchor.sourceMessageId)
   if (sources.length !== 1) return null
   return sources[0]
@@ -645,11 +685,16 @@ function readLegacyAnchor(query: Element): string | null {
 }
 
 export function resolveQueryText(userQuery: Element): HTMLElement | null {
+  if (userQuery.matches(QUESTION)) {
+    const prompts = userQuery.querySelectorAll<HTMLElement>(PROMPT)
+    return prompts.length === 1 ? prompts[0] : null
+  }
   return userQuery.querySelector<HTMLElement>('.query-text')
 }
 
 export function readQueryLines(userQuery: Element): HTMLElement[] {
-  return [...(resolveQueryText(userQuery)?.querySelectorAll<HTMLElement>('p.query-text-line') ?? [])]
+  const selector = userQuery.matches(QUESTION) ? ':scope > p' : 'p.query-text-line'
+  return [...(resolveQueryText(userQuery)?.querySelectorAll<HTMLElement>(selector) ?? [])]
 }
 
 export function resolveHistoryRequestHeading(queryText: HTMLElement, lines: readonly HTMLElement[]): number {
@@ -661,6 +706,6 @@ export function resolveHistoryRequestHeading(queryText: HTMLElement, lines: read
 
 export function baselineQueries(chatWindow: Element): WeakSet<Element> {
   const result = new WeakSet<Element>()
-  chatWindow.querySelectorAll('user-query').forEach(query => result.add(query))
+  listUserQueries(chatWindow).forEach(query => result.add(query))
   return result
 }

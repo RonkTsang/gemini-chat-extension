@@ -6,7 +6,7 @@
   --gpk-follow-card-border-hover: rgba(128, 128, 128, .36);
 }
 
-body.dark-theme {
+:is(body.dark-theme, #gemini-full-app-root > [data-root-style="dark"]) {
   --gpk-follow-card-bg: #292a2d;
   --gpk-follow-card-fg: #e3e3e3;
   --gpk-follow-card-hover: #343538;
@@ -35,7 +35,7 @@ body.dark-theme {
   transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-body.dark-theme .gpk-follow-source-marker-button {
+:is(body.dark-theme, #gemini-full-app-root > [data-root-style="dark"]) .gpk-follow-source-marker-button {
   border: 1px #ffffff96 solid;
 }
 
@@ -109,6 +109,10 @@ rich-textarea:has(> .gpk-follow-draft-cards:not(:empty)) {
   padding-right: 10px;
 }
 
+#gemini-full-app-root [data-chat-composer-dock] .gpk-follow-draft-cards {
+  margin: 0 0 6px;
+}
+
 .gpk-follow-draft-cards:empty {
   display: none;
 }
@@ -150,8 +154,8 @@ rich-textarea:has(> .gpk-follow-draft-cards:not(:empty)) {
   border-color: var(--gpk-follow-card-border-hover);
 }
 
-body.dark-theme .gpk-follow-card,
-body.dark-theme .gpk-follow-history-request {
+:is(body.dark-theme, #gemini-full-app-root > [data-root-style="dark"]) .gpk-follow-card,
+:is(body.dark-theme, #gemini-full-app-root > [data-root-style="dark"]) .gpk-follow-history-request {
   --gpk-follow-card-bg: #292a2d;
   --gpk-follow-card-fg: #e3e3e3;
   --gpk-follow-card-hover: #343538;
@@ -162,7 +166,7 @@ body.dark-theme .gpk-follow-history-request {
   font: inherit;
 }
 
-body.dark-theme .gpk-follow-card-label {
+:is(body.dark-theme, #gemini-full-app-root > [data-root-style="dark"]) .gpk-follow-card-label {
   color: #b6b6b6;
 }
 

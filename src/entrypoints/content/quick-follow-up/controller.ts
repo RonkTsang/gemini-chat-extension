@@ -1,3 +1,5 @@
+import { isLexical } from './lexical'
+import { isTranscript } from '../lagecy/dom'
 import './style.css'
 import 'tippy.js/dist/tippy.css'
 
@@ -31,6 +33,7 @@ import {
   removedUserQueries,
   chatWindowAddedOrRemoved,
   editorStructureChanged,
+  responseIdentityChanged,
   currentSentinelIds,
   findCurrentChatWindow,
   jumpToQuoteAnchor,
@@ -174,7 +177,8 @@ export function createFollowUpController(
   const mountCards = (nextBinding: EditorBinding, layout: DraftLayout) => {
     cards?.destroy()
     draftLayout = layout
-    cards = mountDraftCards(nextBinding.editor, {
+    const anchor = isLexical(nextBinding.editor) ? nextBinding.richTextarea : nextBinding.editor
+    cards = mountDraftCards(anchor, {
       onRemove: id => remove(id),
       onComment: id => openQuickComment(id),
       onJumpToSource: id => {
@@ -274,6 +278,7 @@ export function createFollowUpController(
       backup.cleared ||= readRequest(nextBinding.editor) === ''
       if (!restoreBackup()) observeBackupClear(backup)
     }
+    if (isLexical(nextBinding.editor)) return
     let composing = false
     const reconcileDraft = () => {
       if (!enabled || !isCurrentBinding(nextBinding) || composing) return
@@ -319,6 +324,18 @@ export function createFollowUpController(
     }
   }
 
+  const syncTranscriptScope = () => {
+    if (!chatWindow || !isTranscript(chatWindow)) return
+    const scope = getConversationScope()
+    if (currentScope === scope) return
+    historyAnchors.clear()
+    clearBackup()
+    items = []
+    currentScope = scope
+    syncCards()
+    setUI({ mode: 'closed' })
+  }
+
   const attachChatWindow = (nextWindow: HTMLElement | null) => {
     if (chatWindow === nextWindow) {
       const nextBinding = resolveCurrentBinding()
@@ -328,9 +345,11 @@ export function createFollowUpController(
     detachChatWindow()
     if (!nextWindow) return
     chatWindow = nextWindow
+    syncTranscriptScope()
     binding = null
     chatWindow.addEventListener('mouseup', handleMouseUp)
     chatObserver = new MutationObserver(records => {
+      if (isTranscript(nextWindow) && responseIdentityChanged(records)) syncTranscriptScope()
       reconcileAffectedQueries(records)
       if (!editorStructureChanged(records)) return
       const nextBinding = resolveCurrentBinding()
@@ -341,7 +360,9 @@ export function createFollowUpController(
         cancelReadinessWaits.forEach(cancel => cancel())
       }
     })
-    chatObserver.observe(chatWindow, { childList: true, subtree: true, characterData: true })
+    chatObserver.observe(chatWindow, {
+      childList: true, subtree: true, characterData: true, attributeFilter: ['data-model-response-turn-id'],
+    })
     const nextBinding = resolveCurrentBinding()
     if (nextBinding) mountEditor(nextBinding)
     listUserQueries(chatWindow).forEach(renderQuery)
@@ -402,6 +423,10 @@ export function createFollowUpController(
   const sendFollowUp = async (): Promise<boolean> => {
     const currentBinding = resolveCurrentBinding()
     if (!started || !enabled || !currentBinding || !items.length || promptSend || followUpSend) return false
+    if (isLexical(currentBinding.editor)) {
+      notice('quickFollow.multiSelection.sendFailed')
+      return false
+    }
     writePrefix(currentBinding.editor, items)
     const requestMatches = captureRequestMatch(currentBinding.editor)
     const scope = currentScope
@@ -456,6 +481,10 @@ export function createFollowUpController(
       return false
     }
     const { editor } = currentBinding
+    if (isLexical(editor)) {
+      notice('quickFollow.multiSelection.sendFailed')
+      return false
+    }
     const scope = currentScope
     const request = expandPrompt(prompt, candidate)
     // Replacing an unsent shortcut keeps the original draft in the single backup slot.

@@ -20,6 +20,7 @@ export const PromptButton: React.FC<PromptButtonProps> = ({ onClick }) => {
   return (
     <div className={styles.container}>
       <button
+        type="button"
         className={styles.button}
         onClick={handleClick}
       >
