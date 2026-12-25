@@ -1,3 +1,5 @@
+import { desktopChat } from '../../top-bar-action/dom'
+
 export type TourTarget = 'chat-width' | 'theme' | 'bulk-delete' | 'settings-entry'
 export const TOUR_TARGETS: readonly TourTarget[] = [
   'chat-width', 'theme', 'bulk-delete', 'settings-entry',
@@ -7,7 +9,8 @@ export function isForegroundChat(): boolean {
   return document.visibilityState === 'visible'
     && document.hasFocus()
     && /^(?:\/u\/\d+)?\/app(?:\/[^/]+)?\/?$/.test(location.pathname)
-    && document.querySelector('chat-app-orchestrator#app-root > chat-app > main.chat-app') !== null
+    && (document.querySelector('chat-app-orchestrator#app-root > chat-app > main.chat-app') !== null
+      || desktopChat() !== null)
 }
 
 export function resolveTarget(target: TourTarget): HTMLElement | null {

@@ -1,3 +1,4 @@
+import { changesDesktopChat, desktopChat, TOOLBAR } from './dom'
 import chatWidthIconSvg from '@/assets/chat-width.svg?raw'
 import { eventBus } from '@/utils/eventbus'
 import { tt } from '@/utils/i18n'
@@ -91,12 +92,35 @@ const setAttributeIfDifferent = (
   }
 }
 
+function resolveMount(): HTMLElement | null {
+  const native = getRightSection()
+  const chat = native ? null : desktopChat()
+  const existing = document.querySelector<HTMLElement>(TOOLBAR)
+  if (existing && existing.parentElement !== chat) existing.remove()
+  if (!chat) return native
+  if (existing?.parentElement === chat) return existing
+  const mount = document.createElement('div')
+  mount.dataset.gpkDesktopTools = ''
+  chat.append(mount)
+  return mount
+}
+
 const ensureStyle = () => {
   if (document.getElementById(STYLE_ID)) return
 
   const style = document.createElement('style')
   style.id = STYLE_ID
   style.textContent = `
+${TOOLBAR} {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 96px;
+  display: flex;
+  gap: 4px;
+  z-index: 10;
+}
+${TOOLBAR} button { box-sizing: border-box; }
+
 ${ALL_ENTRY_SELECTOR} {
   align-items: center;
   display: flex;
@@ -126,7 +150,7 @@ body.light-theme :is(${ALL_BUTTON_SELECTOR}),
 }
 
 :is(${ALL_BUTTON_SELECTOR})::before {
-  background-color: var(--mat-icon-button-state-layer-color, var(--mat-sys-on-surface-variant));
+  background-color: var(--mat-icon-button-state-layer-color, var(--mat-sys-on-surface-variant, currentColor));
   border-radius: inherit;
   content: '';
   inset: 0;
@@ -285,8 +309,8 @@ function scheduleReconcile(): void {
 function bindBootstrapObserver(): void {
   if (bootstrapObserver || getAppRoot()) return
 
-  bootstrapObserver = new MutationObserver(() => {
-    if (getAppRoot()) scheduleReconcile()
+  bootstrapObserver = new MutationObserver((records) => {
+    if (getAppRoot() || changesDesktopChat(records)) scheduleReconcile()
   })
   bootstrapObserver.observe(document.documentElement, {
     childList: true,
@@ -349,12 +373,12 @@ function bindRightSectionObserver(rightSection: Element | null): void {
   rightSectionObserver.observe(rightSection, { childList: true })
 }
 
-function ensureObserverBindings(): void {
+function ensureObserverBindings(): HTMLElement | null {
   const appRoot = getAppRoot()
   const chatApp = getChatApp()
   const topBarHost = getTopBarHost()
   const topBar = getTopBar()
-  const rightSection = getRightSection()
+  const rightSection = resolveMount()
 
   bindAppRootObserver(appRoot)
   bindChatAppObserver(chatApp)
@@ -363,6 +387,7 @@ function ensureObserverBindings(): void {
   bindRightSectionObserver(rightSection)
 
   if (!appRoot) bindBootstrapObserver()
+  return rightSection
 }
 
 function ensureEntry(
@@ -428,8 +453,7 @@ function reconcile(): void {
     if (owner !== 'top-bar-action') return false
     return !reference.isConnected || !reference.closest(ALL_ENTRY_SELECTOR)
   })
-  ensureObserverBindings()
-  const rightSection = getRightSection()
+  const rightSection = ensureObserverBindings()
   if (!rightSection) return
 
   ensureStyle()
@@ -479,6 +503,7 @@ function removeInjectedResources(): void {
   )
   document.querySelectorAll(ALL_ENTRY_SELECTOR)
     .forEach((entry) => entry.remove())
+  document.querySelector(TOOLBAR)?.remove()
   document.getElementById(STYLE_ID)?.remove()
 }
 

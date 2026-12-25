@@ -76,6 +76,38 @@ describe('Theme top bar action', () => {
     vi.clearAllMocks()
   })
 
+  it('binds one desktop fallback, follows a replaced chat and releases both shortcuts', async () => {
+    document.body.innerHTML = '<div id="gemini-full-app-root"><main></main></div>'
+    const main = document.querySelector('main')!
+    const chat = document.createElement('div')
+    chat.dataset.testId = 'chat-container'
+    chat.dataset.headerMode = 'desktop-overlay'
+    main.append(chat)
+    startTopBarAction()
+    startChatSettingsTopBarAction()
+    expect(chat.querySelectorAll('[data-gpk-desktop-tools] button')).toHaveLength(2)
+    const replacement = chat.cloneNode(false)
+    main.append(replacement)
+    await flushReconcile()
+    expect(main.querySelectorAll(BUTTON_SELECTOR)).toHaveLength(0)
+    chat.remove()
+    await flushReconcile()
+    expect(main.querySelectorAll(BUTTON_SELECTOR)).toHaveLength(1)
+    stopChatSettingsTopBarAction()
+    stopTopBarAction()
+    expect(main.querySelectorAll('[data-gpk-desktop-tools]')).toHaveLength(0)
+  })
+
+  it('prefers the existing native toolbar when both layouts are present', () => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <div id="gemini-full-app-root"><main>
+        <div data-test-id="chat-container" data-header-mode="desktop-overlay"></div>
+      </main></div>`)
+    startTopBarAction()
+    expect(document.querySelector('.right-section')?.querySelector(BUTTON_SELECTOR)).toBeTruthy()
+    expect(document.querySelector('[data-gpk-desktop-tools]')).toBeNull()
+  })
+
   it('inserts its buttons container before the last native child', () => {
     startTopBarAction()
 

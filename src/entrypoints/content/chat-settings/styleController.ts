@@ -4,6 +4,7 @@ import {
   type ChatWidthMode,
 } from '@/services/chatSettings'
 import {
+  BUBBLE, COMPOSER, PROMPT_ROW, TURN_LIST,
   CHAT_SETTINGS_SCOPE_SELECTOR,
   INPUT_AREA_V2_SELECTOR,
 } from './selectors'
@@ -18,6 +19,25 @@ const CHAT_WIDTH_VAR = '--gpk-chat-width'
 const INPUT_WIDTH_VAR = '--gpk-input-width'
 
 const STYLE = `
+:root[${CHAT_WIDTH_ATTR}] ${TURN_LIST} {
+  max-width: var(${CHAT_WIDTH_VAR}) !important;
+}
+
+:root[${INPUT_WIDTH_ATTR}] ${COMPOSER} {
+  max-width: var(${INPUT_WIDTH_VAR}) !important;
+}
+
+:root[${USER_MESSAGE_LEFT_ATTR}] ${PROMPT_ROW},
+:root[${USER_MESSAGE_LEFT_ATTR}] ${PROMPT_ROW} > div:has(> ${BUBBLE}) {
+  align-items: flex-start !important;
+}
+
+:root[${USER_MESSAGE_FULL_WIDTH_ATTR}] ${PROMPT_ROW} > div:has(> ${BUBBLE}),
+:root[${USER_MESSAGE_FULL_WIDTH_ATTR}] ${PROMPT_ROW} ${BUBBLE} {
+  max-width: 100% !important;
+}
+
+
 :root[${CHAT_WIDTH_ATTR}] ${CHAT_SETTINGS_SCOPE_SELECTOR} infinite-scroller > div.conversation-container {
   box-sizing: border-box !important;
   max-width: var(${CHAT_WIDTH_VAR}) !important;
