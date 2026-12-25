@@ -78,3 +78,38 @@ export function modernSteps(page: Page): Step[] {
     }],
   ]
 }
+
+// Parse saved pages off-origin, before any extension content script can run.
+export async function cleanSnapshot(page: Page, html: string): Promise<string> {
+  return page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, 'text/html')
+    const root = doc.querySelector('#gemini-full-app-root')
+    if (!root) throw Error('Expected full app snapshot')
+    root.querySelectorAll([
+      '[data-gpk-tour]', '[data-gpk-desktop-tools]', '#gemini-prompt-button-container',
+      '#gemini-toc-controls', '#gemini-toc-popover', '.gpk-follow-draft-cards', '.gpk-follow-compact-host',
+      '.gpk-follow-source-marker', '[data-gpk-follow-prefix]', '[data-gpk-follow-request]', '[data-gpk-follow-sentinel]',
+    ].join(',')).forEach(node => node.remove())
+    root.querySelectorAll('[data-gpk-quote-source-id]').forEach(node => node.removeAttribute('data-gpk-quote-source-id'))
+    const styles = Array.from(doc.querySelectorAll('head style:not([id^=gpk-]):not([id^=gemini-extension-])'), style => style.outerHTML).join('')
+    const mode = root.querySelector('[data-root-style]')?.getAttribute('data-root-style') === 'light' ? 'light' : 'dark'
+    return `<!doctype html><html lang="en-US" data-theme="${mode}"><head>${styles}</head><body>${root.outerHTML}</body></html>`
+  }, html)
+}
+
+export function desktopSteps(page: Page): Step[] {
+  return [['desktop.footer', async () => {
+    await page.locator('aside footer > div > div > [data-gpk-tour=settings-entry]:first-child').waitFor()
+    assert.equal(await page.locator('[data-gpk-tour=settings-entry]').count(), 1)
+  }], ['desktop.delayed-header', async () => {
+    const chat = page.locator('main [data-test-id=chat-container]')
+    const tools = page.locator('[data-gpk-desktop-tools=native]')
+    await tools.waitFor()
+    await chat.evaluate(node => node.removeAttribute('data-header-mode'))
+    await tools.waitFor({ state: 'detached' })
+    await chat.evaluate(node => node.setAttribute('data-header-mode', 'desktop-overlay'))
+    await tools.waitFor()
+    assert.equal(await tools.locator('button').count(), 2)
+    assert.ok(await tools.evaluate(node => node.parentElement?.nextElementSibling?.matches('[data-testid=chat-split-layout]')))
+  }]]
+}

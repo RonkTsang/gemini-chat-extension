@@ -1,6 +1,6 @@
 import { followSteps } from './follow.dom.ts'
 import { personalizationSteps } from './personalization.dom.ts'
-import { modernFixture, modernSteps } from './modern.dom.ts'
+import { cleanSnapshot, desktopSteps, modernFixture, modernSteps } from './modern.dom.ts'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, access } from 'node:fs/promises'
@@ -94,8 +94,13 @@ async function run({ alias, profile: directory, path }: Target) {
     if (actual.manifest_version !== 3 || report.version !== manifest.version) throw Error()
 
     if (fixture) {
-      const body = modern ? await modernFixture() : await readFile(new URL('./sidebar.html', import.meta.url), 'utf8')
+      let body = modern ? await modernFixture() : await readFile(new URL('./sidebar.html', import.meta.url), 'utf8')
       await context.setOffline(true)
+      if (modern && process.env.GPK_SNAPSHOT) {
+        const parser = await context.newPage()
+        body = await cleanSnapshot(parser, body)
+        await parser.close()
+      }
       await context.route(/^https?:/, route => route.request().url() === appUrl
         ? route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'x-gpk-fixture': 'sidebar' }, body }) : route.abort())
     }
@@ -142,6 +147,14 @@ async function run({ alias, profile: directory, path }: Target) {
       }
       await recheck(home)
       await suite('bulk-delete', sidebar['bulk-delete'], enableBulkDelete === false ? 'disabled' : undefined)
+    }
+
+    if (modern) {
+      await suite('desktop', desktopSteps(page))
+      if (process.env.GPK_SNAPSHOT && await page.locator('form button[data-test-id=send-button]').count()) {
+        await suite('draft', followSteps(page, true, true))
+        return
+      }
     }
 
     const conversation = requested.filter(name => name === 'outline' || name === 'navigation')

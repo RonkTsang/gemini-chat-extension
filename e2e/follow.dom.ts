@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { Page } from 'playwright-core'
 import type { Step } from './report.ts'
 
-export function followSteps(page: Page, modern: boolean): Step[] {
+export function followSteps(page: Page, modern: boolean, draftSnapshot = false): Step[] {
   const editor = page.locator(modern ? '[data-lexical-editor=true]' : 'rich-textarea .ql-editor')
   const cards = page.locator('.gpk-follow-draft-cards > [role=listitem]')
   const panel = page.locator('[data-gpk-testid=settings-panel]')
@@ -45,6 +45,68 @@ export function followSteps(page: Page, modern: boolean): Step[] {
     await input.waitFor({ state: 'hidden' })
     return selected
   }
+  const submission: Step = ['follow.submit', async () => {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('.gpk-follow-draft-cards').waitFor({ state: 'attached' })
+    assert.equal(await cards.count(), 0)
+    const form = page.locator('[data-chat-composer-dock] form')
+    if (!draftSnapshot) {
+      await editor.evaluate(el => {
+        el.innerHTML = '<p><span data-lexical-text="true">Alpha</span></p><p><span data-lexical-text="true">Beta</span></p>'
+        const submit = document.createElement('button')
+        submit.type = 'submit'
+        submit.dataset.testId = 'send-button'
+        el.closest('form')!.append(submit)
+      })
+    }
+    const original = await editor.locator('span[data-lexical-text]').allTextContents()
+    assert.equal(original.length, 2)
+    await form.evaluate(el => {
+      el.addEventListener('submit', event => {
+        event.preventDefault()
+        const input = el.querySelector('[data-lexical-editor]')!
+        const log = document.createElement('output')
+        log.hidden = true
+        log.dataset.fixtureSubmission = ''
+        log.textContent = Array.from(input.children, node => node.textContent).join('\n')
+        document.body.append(log)
+        input.innerHTML = '<p><br></p>'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    })
+    const first = await annotate(0, 'Ask A')
+    const second = await annotate(3, 'Ask B')
+    const prefix = editor.locator('[data-gpk-follow-prefix]')
+    assert.equal(await prefix.count(), 1)
+    assert.equal(await prefix.isVisible(), false)
+    assert.equal(await prefix.textContent(),
+      `# Selected text:\n\n## Selection 1\n> ${first}\n\nAsk A\n\n## Selection 2\n> ${second}\n\nAsk B\n\n`)
+    const heading = editor.locator('[data-gpk-follow-request]')
+    assert.equal(await heading.textContent(), '## My request:')
+    assert.equal(await heading.isVisible(), false)
+    assert.deepEqual(await editor.locator('span[data-lexical-text]').allTextContents(), original)
+    assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 2)
+    assert.ok(!(await editor.innerText()).includes('# Selected text:'))
+    if (draftSnapshot) await shot('draft')
+    await cards.last().hover()
+    await cards.last().locator('.gpk-follow-card-action-edit').click()
+    await page.locator('[data-quick-follow-comment] textarea').first().press('Enter')
+    await select(0)
+    await page.locator('[data-quick-follow=capsule] button').first().click()
+    const input = page.locator('[data-quick-follow-comment] textarea').first()
+    await input.fill('Ask C')
+    await input.press('ControlOrMeta+Enter')
+    const log = page.locator('[data-fixture-submission]')
+    await log.waitFor({ state: 'attached' })
+    assert.equal(await log.count(), 1)
+    const payload = (await log.textContent())!
+    for (const fragment of ['> ' + first, 'Ask A', '> ' + second, 'Ask B', 'Ask C', '## My request:', original.join('\n')]) {
+      assert.ok(payload.includes(fragment))
+    }
+    await cards.first().waitFor({ state: 'detached' })
+    assert.equal(await prefix.count(), 0)
+  }]
+  if (draftSnapshot) return [submission]
   return [
     ['follow.entrance', async () => {
       await page.reload({ waitUntil: 'domcontentloaded' })
@@ -81,7 +143,11 @@ export function followSteps(page: Page, modern: boolean): Step[] {
       await shot('annotations')
       await editor.pressSequentially('draft')
       assert.equal(await cards.count(), 2)
-      if (modern) assert.equal(await editor.textContent(), 'draft')
+      if (modern) {
+        assert.equal((await editor.innerText()).trim(), 'draft')
+        assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 2)
+        assert.ok((await editor.locator('[data-gpk-follow-prefix]').textContent())?.includes('Edited A'))
+      }
       await cards.first().hover()
       await cards.first().locator('.gpk-follow-card-action-remove').click()
       assert.equal(await cards.count(), 1)
@@ -131,6 +197,7 @@ export function followSteps(page: Page, modern: boolean): Step[] {
         await cards.first().waitFor({ state: 'detached' })
       }
     }],
+    ...(modern ? [submission] : []),
     ['follow.history-replay', async () => {
       // Replay a persisted protocol message in the fixture. No Gemini request is sent.
       const query = modern ? 'article section[data-test-id=user-query]' : 'chat-window user-query'
