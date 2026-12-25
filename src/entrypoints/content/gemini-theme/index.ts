@@ -1,3 +1,4 @@
+import './appearance/modern.css'
 /**
  * Gemini page theme service.
  * Manages applying, switching, and clearing theme CSS overrides,

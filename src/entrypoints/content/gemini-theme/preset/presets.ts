@@ -13,10 +13,11 @@ import tealCss from './teal.css?raw'
 import greenCss from './green.css?raw'
 import yellowCss from './yellow.css?raw'
 import orangeCss from './orange.css?raw'
+import modernCss from './modern.css?raw'
 import chatGlowCss from './chat-glow.css?raw'
 
 function withChatGlowTheme(css: string): string {
-  return `${css}\n${chatGlowCss}`
+  return `${css}\n${modernCss}\n${chatGlowCss}`
 }
 
 export interface ThemePreset {

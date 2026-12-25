@@ -1,0 +1,64 @@
+/* The overlay inherits from body, outside Gemini's full-app subtree. */
+body:has(> #gemini-full-app-root > [data-root-style="dark"]) {
+  --gem-sys-color--surface: #202124;
+  --gem-sys-color--surface-container: #303134;
+  --gem-sys-color--surface-container-high: #3c4043;
+  --gem-sys-color--on-surface: #e8eaed;
+  --gem-sys-color--on-surface-variant: #c4c7c5;
+  --gem-sys-color--outline-variant: #5f6368;
+  --gem-sys-color--primary: #a8c7fa;
+  --gem-sys-color--primary-container: #0842a0;
+  --gem-sys-color--on-primary-container: #d3e3fd;
+}
+
+body:has(> #gemini-full-app-root > [data-root-style="light"]) {
+  --gem-sys-color--surface: #fff;
+  --gem-sys-color--surface-container: #f0f4f9;
+  --gem-sys-color--surface-container-high: #e9eef6;
+  --gem-sys-color--on-surface: #1f1f1f;
+  --gem-sys-color--on-surface-variant: #444746;
+  --gem-sys-color--outline-variant: #c4c7c5;
+  --gem-sys-color--primary: #0b57d0;
+  --gem-sys-color--primary-container: #d3e3fd;
+  --gem-sys-color--on-primary-container: #041e49;
+}
+
+/* Native palette classes can lag behind an explicit mode change. */
+#gemini-full-app-root > [data-root-style="light"] { color-scheme: light; }
+#gemini-full-app-root > [data-root-style="dark"] { color-scheme: dark; }
+
+#gemini-full-app-root > [data-gpk-appearance] main {
+  background-color: var(--gpk-page, var(--gem-sys-color--surface));
+}
+
+#gemini-full-app-root > [data-gpk-appearance] :is(aside[data-test-id="side-nav"], [data-chat-composer-dock] form > div) {
+  background-color: var(--gpk-surface, var(--gem-sys-color--surface-container));
+}
+
+#gemini-full-app-root > [data-gpk-appearance] [data-testid="user-prompt-bubble"] {
+  background-color: var(--gpk-prompt, var(--gem-sys-color--surface-container-high));
+}
+
+#gemini-full-app-root > [data-gpk-appearance] :is(main, aside, article, [data-chat-container], [data-testid="user-prompt-bubble"], [data-test-id="prompt-input"], nav a, button) {
+  color: var(--gem-sys-color--on-surface);
+}
+
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root > [data-gpk-appearance] main {
+  background-color: transparent;
+}
+
+#gemini-full-app-root > [data-gpk-appearance] [data-testid="chat-top-edge-fade"] {
+  background-color: var(--gpk-page, var(--gem-sys-color--surface));
+}
+
+#gemini-full-app-root > [data-gpk-appearance] [data-chat-composer-dock][data-composer-backing="gradient"]::before {
+  background-image: linear-gradient(transparent, var(--gpk-page, var(--gem-sys-color--surface)) 75%);
+}
+
+#gemini-full-app-root > [data-gpk-appearance] [data-chat-composer-dock] :is(form span, p[data-nosnippet]) {
+  color: var(--gem-sys-color--on-surface-variant);
+}
+
+#gemini-full-app-root > [data-gpk-appearance] aside span:has(> [data-test-id="side-nav-close-button"]) {
+  background-color: transparent;
+}

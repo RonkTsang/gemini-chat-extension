@@ -1,0 +1,43 @@
+#gemini-full-app-root > [data-root-style="light"] {
+  --gpk-page: color-mix(in srgb, var(--theme-50), white 50%);
+  --gpk-surface: var(--theme-50);
+  --gpk-prompt: var(--theme-100);
+  --gpk-accent: var(--theme-700);
+}
+
+#gemini-full-app-root > [data-root-style="dark"] {
+  --gpk-page: color-mix(in srgb, var(--theme-950), black 55%);
+  --gpk-surface: var(--theme-950);
+  --gpk-prompt: var(--theme-900);
+  --gpk-accent: var(--theme-200);
+}
+
+#gemini-full-app-root [data-root-style] > div > div:has(> main) {
+  background-color: var(--gpk-page) !important;
+}
+
+#gemini-full-app-root aside[data-test-id="side-nav"],
+#gemini-full-app-root [data-chat-composer-dock] form > div {
+  background-color: var(--gpk-surface) !important;
+}
+
+#gemini-full-app-root main [data-testid="user-prompt-bubble"] {
+  background-color: var(--gpk-prompt) !important;
+}
+
+#gemini-full-app-root [data-gpk-desktop-tools] button,
+#gemini-full-app-root [data-test-id="gemini-power-kit-button"] {
+  color: var(--gpk-accent);
+}
+
+#gemini-full-app-root [data-test-id="new-chat-button"][data-status="active"] {
+  background-color: var(--gpk-prompt);
+}
+
+#gemini-full-app-root [data-testid="chat-top-edge-fade"] {
+  background-color: var(--gpk-page);
+}
+
+#gemini-full-app-root [data-chat-composer-dock][data-composer-backing="gradient"]::before {
+  background-image: linear-gradient(transparent, var(--gpk-page) 75%);
+}

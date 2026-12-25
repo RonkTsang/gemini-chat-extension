@@ -1,3 +1,4 @@
+import { applyModernTheme } from './content/gemini-theme/appearance/dom'
 import { GEM_EXT_EVENTS } from '@/common/event'
 
 const STORAGE_KEY_THEME = 'theme'
@@ -15,6 +16,7 @@ interface ThemeAppearanceApplyEventDetail {
 }
 
 function applyBodyTheme(theme: GeminiTheme): void {
+  if (applyModernTheme(theme)) return
   const body = document.body
   body.classList.toggle(BODY_LIGHT_THEME_CLASS, theme === 'light')
   body.classList.toggle(BODY_DARK_THEME_CLASS, theme === 'dark')

@@ -1,10 +1,4 @@
-/**
- * Sync color mode with Gemini page theme
- * 
- * This hook monitors the body class changes and syncs the Chakra color mode
- * with the Gemini page theme (dark-theme / light-theme).
- */
-
+import { readModernTheme } from '@/entrypoints/content/gemini-theme/appearance/dom'
 import { useEffect, useRef } from 'react'
 import { useColorMode } from '@/components/ui/color-mode'
 
@@ -41,7 +35,7 @@ export function useSyncColorMode() {
 
   useEffect(() => {
     const applyTheme = () => {
-      const theme = getThemeFromBody()
+      const theme = readModernTheme() ?? getThemeFromBody()
       const targetTheme = theme || (
         window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       )
@@ -57,19 +51,10 @@ export function useSyncColorMode() {
     // Apply theme on mount
     applyTheme()
 
-    // Observe body class changes
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        if (mutation.type === 'attributes' && mutation.attributeName === 'class') {
-          applyTheme()
-          break
-        }
-      }
-    })
-
-    observer.observe(document.body, {
-      attributes: true,
-      attributeFilter: ['class'],
+    const observer = new MutationObserver(applyTheme)
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+    observer.observe(document.documentElement, {
+      subtree: true, attributes: true, attributeFilter: ['data-root-style'],
     })
 
     return () => {

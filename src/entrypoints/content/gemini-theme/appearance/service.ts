@@ -1,3 +1,4 @@
+import { applyModernTheme, modernAppearanceRoot, readModernTheme } from './dom'
 import { GEM_EXT_EVENTS } from '@/common/event'
 import type { AppearanceMode, AppearanceState, GeminiTheme } from './types'
 
@@ -56,9 +57,11 @@ function safeRemoveLocalStorageItem(key: string): void {
   }
 }
 
-function getThemeFromBodyClass(): GeminiTheme | null {
+function getPageTheme(): GeminiTheme | null {
   if (typeof document === 'undefined' || !document.body) return null
 
+  const modern = readModernTheme()
+  if (modern) return modern
   if (document.body.classList.contains(BODY_DARK_THEME_CLASS)) return 'dark'
   if (document.body.classList.contains(BODY_LIGHT_THEME_CLASS)) return 'light'
 
@@ -82,7 +85,7 @@ function getThemeFromStorage(): GeminiTheme | null {
 
 function getEffectiveTheme(): GeminiTheme {
   return (
-    getThemeFromBodyClass()
+    getPageTheme()
     ?? getSystemThemePreference()
     ?? getThemeFromStorage()
     ?? 'light'
@@ -96,9 +99,10 @@ function resolveAppearanceMode(): AppearanceMode {
   return 'system'
 }
 
-function applyBodyTheme(theme: GeminiTheme): void {
+function applyPageTheme(theme: GeminiTheme): void {
   if (typeof document === 'undefined' || !document.body) return
 
+  if (applyModernTheme(theme)) return
   const body = document.body
   body.classList.toggle(BODY_LIGHT_THEME_CLASS, theme === 'light')
   body.classList.toggle(BODY_DARK_THEME_CLASS, theme === 'dark')
@@ -157,7 +161,7 @@ function applyAppearanceLocally(
     theme,
     bardColorTheme,
   })
-  applyBodyTheme(theme)
+  applyPageTheme(theme)
   safeSetLocalStorageItem(STORAGE_KEY_THEME, theme)
   if (bardColorTheme) {
     safeSetLocalStorageItem(STORAGE_KEY_BARD_COLOR_THEME, bardColorTheme)
@@ -177,18 +181,24 @@ export function previewAppearance(theme: GeminiTheme): AppearancePreview | null 
   if (previous.effectiveTheme === theme) return null
 
   const body = document.body
+  const modern = modernAppearanceRoot()
   const wasLight = body.classList.contains(BODY_LIGHT_THEME_CLASS)
   const wasDark = body.classList.contains(BODY_DARK_THEME_CLASS)
-  applyBodyTheme(theme)
+  applyPageTheme(theme)
 
   const isCurrent = () => document.body === body
-    && getThemeFromBodyClass() === theme
+    && modernAppearanceRoot() === modern
+    && getPageTheme() === theme
     && resolveAppearanceMode() === previous.mode
 
   return {
     isCurrent,
     restore: () => {
       if (!isCurrent()) return
+      if (modern) {
+        applyModernTheme(previous.effectiveTheme)
+        return
+      }
       body.classList.toggle(BODY_LIGHT_THEME_CLASS, wasLight)
       body.classList.toggle(BODY_DARK_THEME_CLASS, wasDark)
     },

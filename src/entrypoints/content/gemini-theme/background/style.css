@@ -390,3 +390,66 @@
 pending-response>response-container>div.response-container {
   background-color: transparent !important;
 }
+
+/* The full app sets its own color scheme inside the document. */
+#gemini-full-app-root > [data-root-style="light"] {
+  --gpk-user-alpha: var(--gpk-msg-glass-user-light-transparency);
+  --gpk-model-alpha: var(--gpk-msg-glass-model-light-transparency);
+  --gpk-glass-base: var(--theme-50, #fff);
+  --gpk-foreground: var(--gpk-chat-text-light-color, #1f1f1f);
+}
+
+#gemini-full-app-root > [data-root-style="dark"] {
+  --gpk-user-alpha: var(--gpk-msg-glass-user-dark-transparency);
+  --gpk-model-alpha: var(--gpk-msg-glass-model-dark-transparency);
+  --gpk-glass-base: var(--theme-900, #1f1f1f);
+  --gpk-foreground: var(--gpk-chat-text-dark-color, #e8eaed);
+}
+
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root {
+  z-index: 1;
+}
+
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root > [data-root-style],
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root > [data-root-style] > div > div:has(> main) {
+  background-color: transparent !important;
+}
+
+:root[data-gpk-bg-enabled="true"]:has(#gemini-full-app-root > [data-root-style="dark"]) #gpk-theme-bg-layer {
+  filter: blur(var(--gpk-bg-blur)) brightness(.5);
+}
+
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root aside[data-test-id="side-nav"] {
+  background-color: color-mix(in srgb, var(--gpk-glass-base), transparent 60%) !important;
+  backdrop-filter: blur(10px);
+}
+
+:root[data-gpk-bg-enabled="true"][data-gpk-sidebar-scrim-enabled="true"] #gemini-full-app-root [data-root-style="light"] aside[data-test-id="side-nav"] {
+  box-shadow: inset 0 0 0 9999px rgb(255 255 255 / var(--gpk-sidebar-scrim-alpha));
+}
+
+:root[data-gpk-bg-enabled="true"][data-gpk-msg-glass="true"] #gemini-full-app-root [data-testid="user-prompt-bubble"] {
+  background-color: color-mix(in srgb, var(--gpk-glass-base), transparent var(--gpk-user-alpha)) !important;
+  backdrop-filter: blur(var(--gpk-msg-glass-blur));
+}
+
+:root[data-gpk-bg-enabled="true"][data-gpk-msg-glass="true"] #gemini-full-app-root section[data-test-id="model-response"] {
+  background-color: color-mix(in srgb, var(--gpk-glass-base), transparent var(--gpk-model-alpha)) !important;
+  backdrop-filter: blur(var(--gpk-msg-glass-blur));
+  border-radius: 20px;
+}
+
+:root[data-gpk-bg-enabled="true"][data-gpk-msg-glass="true"] #gemini-full-app-root [data-chat-composer-dock] form > div {
+  background-color: color-mix(in srgb, var(--gpk-glass-base), transparent var(--gpk-input-area-transparency)) !important;
+  backdrop-filter: blur(10px);
+}
+
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root [data-model-response-turn-id],
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root [data-testid="user-prompt-content"] {
+  color: var(--gpk-foreground);
+}
+
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root [data-testid="chat-top-edge-fade"],
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root [data-chat-composer-dock][data-composer-backing="gradient"]::before {
+  background: transparent !important;
+}

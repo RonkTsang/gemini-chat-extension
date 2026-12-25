@@ -224,3 +224,19 @@ describe('appearance service', () => {
     expect(onChange).toHaveBeenCalledWith('dark')
   })
 })
+
+it('follows the full app appearance and restores a temporary preview', () => {
+  document.body.innerHTML = '<div id="gemini-full-app-root"><div data-root-style="dark"></div></div>'
+  document.body.className = 'light-theme'
+  try {
+    expect(getAppearanceState().effectiveTheme).toBe('dark')
+    const preview = previewAppearance('light')
+    expect(document.querySelector('[data-root-style]')?.getAttribute('data-root-style')).toBe('light')
+    preview?.restore()
+    expect(getAppearanceState().effectiveTheme).toBe('dark')
+    setAppearanceMode('light')
+    expect(getAppearanceState().effectiveTheme).toBe('light')
+  } finally {
+    document.body.replaceChildren()
+  }
+})

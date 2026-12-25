@@ -3,3 +3,10 @@ chat-window > div.lm-glow,
 chat-window > div.lm-glow::before {
   --bard-color-lm-glow-chat: var(--theme-75, var(--theme-100)) !important;
 }
+
+/* Draw the preset glow only on an empty composer with no wallpaper. */
+:root:not([data-gpk-bg-enabled="true"]) #gemini-full-app-root main
+[data-chat-container]:has([data-test-id="prompt-input"]):not(:has(section[data-test-id="user-query"])) {
+  background-image: radial-gradient(ellipse 64% 48% at 50% 100%,
+    color-mix(in srgb, var(--theme-75, var(--theme-100)) 24%, transparent), transparent);
+}

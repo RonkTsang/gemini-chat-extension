@@ -1,4 +1,4 @@
-:where(.theme-host) {
+:where(.theme-host, #gemini-full-app-root) {
   --theme-25: #fff0f0;
   --theme-50: #ffe1e0;
   --theme-75: #ffc6c5;
