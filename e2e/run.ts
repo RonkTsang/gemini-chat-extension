@@ -1,3 +1,4 @@
+import { followSteps } from './follow.dom.ts'
 import { personalizationSteps } from './personalization.dom.ts'
 import { modernFixture, modernSteps } from './modern.dom.ts'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
@@ -183,6 +184,7 @@ async function run({ alias, profile: directory, path }: Target) {
       for (const [feature, steps] of Object.entries(personalizationSteps(page, worker, modern))) {
         await suite(feature, steps)
       }
+      await suite('follow', followSteps(page, modern))
     }
   } catch (error) {
     const reason = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'unavailable'

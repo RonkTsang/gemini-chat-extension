@@ -32,25 +32,27 @@ article > div { max-width:708px; margin:auto }
                     <div data-testid="user-prompt-bubble"><div data-testid="user-prompt-content"><p>First prompt</p></div></div>
                     <div data-testid="user-turn-actions">content_copy edit</div>
                   </section>
-                  <section data-test-id="model-response">First answer</section>
+                  <section data-test-id="model-response" data-turn-status="settled"><div data-model-response-turn-id="r_0"><p>First answer</p></div></section>
                 </div></div>
                 <div id="two"><div>
                   <section data-test-id="user-query">
                     <div data-testid="user-prompt-bubble"><div data-testid="user-prompt-content"><p>Second prompt</p></div></div>
                   </section>
-                  <section data-test-id="model-response">Second answer</section>
+                  <section data-test-id="model-response" data-turn-status="settled"><div data-model-response-turn-id="r_1"><p>Second answer</p></div></section>
                 </div></div>
                 <div id="three" data-testid="latest-turn-exchange"><div>
                   <section data-test-id="user-query">
                     <div data-testid="user-submitted-quotes"><div data-testid="user-submitted-quote"><span aria-hidden="true">reply</span><div><span dir="ltr">Second answer</span></div></div></div>
                     <div data-testid="user-prompt-bubble"><div data-testid="user-prompt-content"><p>Third prompt</p></div></div>
                   </section>
-                  <section data-test-id="model-response">Third answer</section>
+                  <section data-test-id="model-response" data-turn-status="settled"><div data-model-response-turn-id="r_2"><p>Third answer</p></div></section>
                 </div></div>
               </div></article>
             </div>
             <div data-chat-composer-dock><div><div><div><div>
-              <form><div><div data-test-id="prompt-input" contenteditable="true"></div></div></form>
+              <form><div><div><button type="button" aria-haspopup="menu">+</button></div>
+                <div><div data-test-id="prompt-input" role="textbox" contenteditable="true" data-lexical-editor="true"><p><br></p></div></div>
+                <div><div><span><button type="button" data-test-id="bard-mode-menu-button">Auto</button></span></div></div></div></form>
             </div></div></div></div></div>
           </div>
         </div>

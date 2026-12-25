@@ -66,7 +66,7 @@
       <infinite-scroller data-test-id="chat-history-container">
         <div style="height:120px"></div>
         <div class="conversation-container"><user-query><user-query-content><span class="user-query-bubble-with-background"><span class="query-text">GPK-PLAIN-11 · Chat Outline regression. Print Amber River and Indigo Lake on separate lines, then list the twelve months, one per line.</span></span></user-query-content></user-query></div>
-        <model-response>Sample answer</model-response>
+        <model-response><message-content><p>Sample answer</p></message-content></model-response>
         <user-query>
           <button class="new-file-preview-file" aria-label="gpk-outline.txt"><div class="extension-label">TXT</div></button>
           <div class="query-text">GPK-FILE-22 · 请读出文件中的标记，回复一行即可。</div>
@@ -91,6 +91,8 @@
         </user-query>
       </infinite-scroller>
     </div>
-    <input-container><div class="input-area-container"><input-area-v2></input-area-v2></div></input-container>
+    <input-container><div class="input-area-container"><input-area-v2><toolbox-drawer></toolbox-drawer>
+      <rich-textarea><div class="ql-editor textarea new-input-ui" contenteditable="true"><p><br></p></div></rich-textarea>
+    </input-area-v2></div></input-container>
   </chat-window></main>
 </chat-app></chat-app-orchestrator>

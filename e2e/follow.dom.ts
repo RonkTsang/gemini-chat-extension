@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import type { Page } from 'playwright-core'
+import type { Step } from './report.ts'
+
+export function followSteps(page: Page, modern: boolean): Step[] {
+  const editor = page.locator(modern ? '[data-lexical-editor=true]' : 'rich-textarea .ql-editor')
+  const cards = page.locator('.gpk-follow-draft-cards > [role=listitem]')
+  const panel = page.locator('[data-gpk-testid=settings-panel]')
+  const shot = async (name: string) => {
+    if (modern && process.env.GPK_SNAPSHOT) {
+      await page.screenshot({ path: '.gpk-monitor/' + name + '.png', animations: 'disabled' })
+    }
+  }
+  const select = async (offset: number) => {
+    const body = page.locator(modern ? '[data-model-response-turn-id]' : 'message-content').first()
+    const selected = await body.evaluate((el, offset) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let text = walker.nextNode()
+      while (text && ((text.textContent?.trim().length ?? 0) < 6 || text.parentElement?.closest('button,[aria-hidden=true]'))) {
+        text = walker.nextNode()
+      }
+      if (!text) throw Error('Missing answer text')
+      text.parentElement!.scrollIntoView({ block: 'center' })
+      const range = new Range()
+      range.setStart(text, offset)
+      range.setEnd(text, offset + 3)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      const rect = range.getBoundingClientRect()
+      text.parentElement!.dispatchEvent(new MouseEvent('mouseup', {
+        clientX: rect.x, clientY: rect.y, bubbles: true, composed: true,
+      }))
+      return range.toString()
+    }, offset)
+    await page.locator('[data-quick-follow=capsule]').waitFor()
+    return selected
+  }
+  const annotate = async (offset: number, comment: string) => {
+    const selected = await select(offset)
+    await page.locator('[data-quick-follow=capsule] button').first().click()
+    const input = page.locator('[data-quick-follow-comment] textarea').first()
+    await input.fill(comment)
+    await input.press('Enter')
+    await input.waitFor({ state: 'hidden' })
+    return selected
+  }
+  return [
+    ['follow.entrance', async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const prompt = page.locator('#gemini-prompt-button-container button')
+      await prompt.waitFor()
+      if (modern && process.env.GPK_SNAPSHOT) {
+        const icon = await prompt.boundingBox()
+        const mode = await page.locator('form [data-test-id=bard-mode-menu-button]').boundingBox()
+        assert.ok(icon && mode && Math.abs(icon.y + icon.height / 2 - mode.y - mode.height / 2) < 5)
+      }
+      await prompt.click()
+      await panel.locator('[data-gpk-testid=settings-close]').click()
+      await panel.waitFor({ state: 'hidden' })
+    }],
+    ['follow.annotations', async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.locator('.gpk-follow-draft-cards').waitFor({ state: 'attached' })
+      const first = await annotate(0, 'Note A')
+      const second = await annotate(3, 'Note B')
+      await cards.nth(1).waitFor()
+      if (modern) assert.equal(await page.locator('[data-quick-follow-marker]').count(), 2)
+      for (const [i, source] of [first, second].entries()) {
+        const text = await cards.nth(i).innerText()
+        assert.ok(text.includes(source) && text.includes(i ? 'Note B' : 'Note A'))
+      }
+      await cards.first().hover()
+      await cards.first().locator('.gpk-follow-card-action-edit').click()
+      const edit = page.locator('[data-quick-follow-comment] textarea').first()
+      await edit.fill('Edited A')
+      await edit.press('Enter')
+      await edit.waitFor({ state: 'hidden' })
+      assert.ok((await cards.first().innerText()).includes('Edited A'))
+      await page.mouse.move(20, 20)
+      await shot('annotations')
+      await editor.pressSequentially('draft')
+      assert.equal(await cards.count(), 2)
+      if (modern) assert.equal(await editor.textContent(), 'draft')
+      await cards.first().hover()
+      await cards.first().locator('.gpk-follow-card-action-remove').click()
+      assert.equal(await cards.count(), 1)
+      assert.ok((await cards.first().innerText()).includes('Note B'))
+      await editor.evaluate(el => el.replaceWith(el.cloneNode(true)))
+      await cards.first().waitFor()
+      assert.ok((await cards.first().innerText()).includes('Note B'))
+      assert.equal(await cards.count(), 1)
+      await cards.first().hover()
+      await cards.first().locator('.gpk-follow-card-action-remove').click()
+      assert.equal(await cards.count(), 0)
+    }],
+    ['follow.template', async () => {
+      // The runner creates an isolated, disposable profile for offline fixtures.
+      await page.evaluate(() => new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('gemini_extension')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const transaction = db.transaction('quick_follow_prompts', 'readwrite')
+          transaction.oncomplete = () => { db.close(); resolve() }
+          transaction.onabort = () => { db.close(); reject(transaction.error) }
+          transaction.objectStore('quick_follow_prompts').put({
+            id: 'gpk-fixture', name: 'GPK template', enabled: true, iconKey: 'book',
+            template: 'Explain {{SELECT_TEXT}}', createdAt: Date.now(), updatedAt: Date.now(),
+          })
+        }
+      }))
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await page.locator('.gpk-follow-draft-cards').waitFor({ state: 'attached' })
+      await annotate(0, 'Keep')
+      await editor.pressSequentially('draft')
+      if (modern) {
+        await editor.press('Enter')
+        await editor.pressSequentially('second')
+      }
+      const selected = await select(3)
+      await page.locator('[data-quick-follow=capsule] button[aria-label="GPK template"]').click()
+      await page.locator('[data-quick-follow-popover] button').first().click()
+      const text = await editor.innerText()
+      assert.ok(text.includes('draft') && text.includes('Explain ' + selected.trimEnd()))
+      assert.equal(await cards.count(), 1)
+      if (modern) {
+        assert.ok(text.indexOf('second') > text.indexOf('draft') && text.indexOf('Explain') > text.indexOf('second'))
+        await page.locator('[data-model-response-turn-id]').first()
+          .evaluate(el => el.setAttribute('data-model-response-turn-id', 'fixture-switch'))
+        await cards.first().waitFor({ state: 'detached' })
+      }
+    }],
+    ['follow.history-replay', async () => {
+      // Replay a persisted protocol message in the fixture. No Gemini request is sent.
+      const query = modern ? 'article section[data-test-id=user-query]' : 'chat-window user-query'
+      const sample = '# Selected text:\n\n## Selection 1\n> Amber\n\nNote A\n\n## Selection 2\n> Indigo\n\nNote B\n\n## My request:\nCompare'
+      for (let pass = 0; pass < 2; pass++) {
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        const first = page.locator(query).first()
+        await first.evaluate((el, { modern, sample }) => {
+          const content = el.querySelector(modern ? '[data-testid=user-prompt-content]' : '.query-text')!
+          content.replaceChildren(...sample.split('\n').map(line => {
+            const row = document.createElement('p')
+            if (!modern) row.className = 'query-text-line'
+            row.textContent = line
+            return row
+          }))
+        }, { modern, sample })
+        const history = first.locator('.gpk-follow-history-cards > [role=listitem]')
+        await history.nth(1).waitFor()
+        assert.equal(await history.count(), 2)
+        assert.match(await history.first().innerText(), /Amber[\s\S]*Note A/)
+        assert.match(await history.last().innerText(), /Indigo[\s\S]*Note B/)
+        const text = await first.innerText()
+        assert.ok(text.includes('Compare') && !text.includes('## Selection'))
+        await page.locator('#gemini-prompt-button-container button').waitFor()
+        await page.locator('#gemini-entry-icon').hover()
+        await page.locator('.toc-item-quote-text').filter({ hasText: 'Amber' }).first().waitFor({ state: 'attached' })
+        const entries = page.locator('#gemini-toc-popover .toc-item-button')
+        assert.equal(await entries.count(), modern ? 3 : 6)
+        assert.equal(await entries.first().locator('.toc-item-text').innerText(), 'Compare')
+        await shot('history-replay')
+      }
+    }],
+  ]
+}
