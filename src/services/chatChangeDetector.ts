@@ -4,6 +4,7 @@
  */
 
 import { ChatChangeEvent, URLChangeEvent } from '@/common/event'
+import { hasChatHistory } from '@/utils/messageUtils'
 import { urlMonitor } from './urlMonitor'
 import { eventBus } from '@/utils/eventbus'
 
@@ -117,7 +118,7 @@ class ChatChangeDetector {
     const url = window.location.href
     const isAppUrl = url === 'https://gemini.google.com/app' || url === 'http://gemini.google.com/app'
     
-    return isAppUrl;
+    return isAppUrl && !hasChatHistory()
   }
 
   /**
@@ -142,7 +143,7 @@ class ChatChangeDetector {
    * Get current new chat status
    */
   getIsNewChat(): boolean {
-    return this.isNewChat
+    return this.isBlankNewChat()
   }
 }
 

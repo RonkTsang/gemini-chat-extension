@@ -1,3 +1,13 @@
+import {
+  QUESTION, RESPONSE, isTranscript, readModernPrompt, readSubmittedQuoteText,
+  resolveTranscript, resolveTurns, readResponseText,
+} from '@/entrypoints/content/lagecy/dom'
+
+function messagesIn(container: ParentNode, type: 'user-query' | 'model-response'): Element[] {
+  if (isTranscript(container)) return resolveTurns(container, type === 'user-query' ? QUESTION : RESPONSE)
+  return Array.from(container.querySelectorAll(type))
+}
+
 /**
  * Message utilities for extracting chat messages from Gemini interface
  * Based on chat-outline and quick-quote functionality from content.ts
@@ -31,10 +41,10 @@ export type Message = UserMessage | ModelMessage;
  * @returns Array of user message elements with extracted text
  */
 export function getAllUserMessages(chatWindow?: Element): UserMessage[] {
-  const container = chatWindow || document;
-  const userQueries = container.querySelectorAll('user-query');
+  const container = chatWindow ?? getCurrentChatWindow() ?? document;
+  const userQueries = messagesIn(container, 'user-query');
   
-  return Array.from(userQueries).map((element, index) => {
+  return userQueries.map((element, index) => {
     const userMessage: UserMessage = {
       element,
       index,
@@ -52,6 +62,10 @@ export function getAllUserMessages(chatWindow?: Element): UserMessage[] {
       userMessage.quoteText = (element as HTMLElement).dataset?.quoteText || '';
       userMessage.questionText = (element as HTMLElement).dataset?.questionText || '';
       userMessage.text = userMessage.questionText;
+    } else if (element instanceof HTMLElement && element.matches(QUESTION)) {
+      userMessage.text = readModernPrompt(element) ?? ''
+      const quote = readSubmittedQuoteText(element)
+      if (quote) Object.assign(userMessage, { isQuote: true, quoteText: quote, questionText: userMessage.text })
     } else {
       // Extract text from query-text element or fallback to innerText
       const currentText = (queryTextEl ? (queryTextEl as HTMLElement).innerText : (element as HTMLElement).innerText).trim();
@@ -81,36 +95,21 @@ export function getAllUserMessages(chatWindow?: Element): UserMessage[] {
  * @returns Array of model message elements with extracted content
  */
 export function getAllModelMessages(chatWindow?: Element): ModelMessage[] {
-  const container = chatWindow || document;
-  const modelResponses = container.querySelectorAll('model-response');
+  const container = chatWindow ?? getCurrentChatWindow() ?? document;
+  const modelResponses = messagesIn(container, 'model-response');
   
-  return Array.from(modelResponses).map((element, index) => {
-    const modelMessage: ModelMessage = {
-      element,
-      index,
-      type: 'model',
-      content: '',
-      timestamp: new Date()
-    };
+  return modelResponses.map(readModelMessage)
+}
 
-    // Extract content from message-content element
-    const messageContent = element.querySelector('message-content');
-    if (messageContent) {
-      // Get text content, excluding any UI elements
-      const markdownContent = messageContent.querySelector('.markdown');
-      if (markdownContent) {
-        modelMessage.content = markdownContent.textContent?.trim() || '';
-      } else {
-        modelMessage.content = messageContent.textContent?.trim() || '';
-      }
-    }
-
-    // Check if the response has thoughts (thinking process)
-    const modelThoughts = element.querySelector('model-thoughts');
-    modelMessage.hasThoughts = !!modelThoughts;
-
-    return modelMessage;
-  });
+function readModelMessage(element: Element, index: number): ModelMessage {
+  return {
+    element,
+    index,
+    type: 'model',
+    content: extractModelResponseContent(element),
+    timestamp: new Date(),
+    hasThoughts: !!element.querySelector('model-thoughts'),
+  }
 }
 
 /**
@@ -119,40 +118,9 @@ export function getAllModelMessages(chatWindow?: Element): ModelMessage[] {
  * @returns The last model message or null if not found
  */
 export function getLastModelMessage(chatWindow?: Element): ModelMessage | null {
-  const container = chatWindow || document;
-  const modelResponses = container.querySelectorAll('model-response');
-  
-  if (modelResponses.length === 0) {
-    return null;
-  }
-
-  // Get the last model-response element
-  const lastElement = modelResponses[modelResponses.length - 1];
-  const modelMessage: ModelMessage = {
-    element: lastElement,
-    index: modelResponses.length - 1,
-    type: 'model',
-    content: '',
-    timestamp: new Date()
-  };
-
-  // Extract content from message-content element
-  const messageContent = lastElement.querySelector('message-content');
-  if (messageContent) {
-    // Get text content, excluding any UI elements
-    const markdownContent = messageContent.querySelector('.markdown');
-    if (markdownContent) {
-      modelMessage.content = markdownContent.textContent?.trim() || '';
-    } else {
-      modelMessage.content = messageContent.textContent?.trim() || '';
-    }
-  }
-
-  // Check if the response has thoughts (thinking process)
-  const modelThoughts = lastElement.querySelector('model-thoughts');
-  modelMessage.hasThoughts = !!modelThoughts;
-
-  return modelMessage;
+  const responses = messagesIn(chatWindow ?? getCurrentChatWindow() ?? document, 'model-response')
+  const last = responses.at(-1)
+  return last ? readModelMessage(last, responses.length - 1) : null
 }
 
 /**
@@ -200,34 +168,8 @@ export function isModelRespondingByAvatar(modelMessageOrElement: ModelMessage | 
  * @returns Array of all messages in order
  */
 export function getAllMessages(chatWindow?: Element): Message[] {
-  const container = chatWindow || document;
-  
-  // Get all message elements (both user-query and model-response)
-  const allMessageElements = container.querySelectorAll('user-query, model-response');
-  
-  const messages: Message[] = [];
-  let userIndex = 0;
-  let modelIndex = 0;
-  
-  Array.from(allMessageElements).forEach((element) => {
-    if (element.tagName.toLowerCase() === 'user-query') {
-      const userMessages = getAllUserMessages(element.parentElement || undefined);
-      const userMessage = userMessages.find(msg => msg.element === element);
-      if (userMessage) {
-        userMessage.index = userIndex++;
-        messages.push(userMessage);
-      }
-    } else if (element.tagName.toLowerCase() === 'model-response') {
-      const modelMessages = getAllModelMessages(element.parentElement || undefined);
-      const modelMessage = modelMessages.find(msg => msg.element === element);
-      if (modelMessage) {
-        modelMessage.index = modelIndex++;
-        messages.push(modelMessage);
-      }
-    }
-  });
-  
-  return messages;
+  const messages: Message[] = [...getAllUserMessages(chatWindow), ...getAllModelMessages(chatWindow)]
+  return messages.sort((a, b) => a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
 }
 
 /**
@@ -235,7 +177,7 @@ export function getAllMessages(chatWindow?: Element): Message[] {
  * @returns Chat window element or null if not found
  */
 export function getCurrentChatWindow(): Element | null {
-  return document.querySelector('chat-window');
+  return document.querySelector('chat-window') ?? resolveTranscript() ?? null;
 }
 
 /**
@@ -243,7 +185,9 @@ export function getCurrentChatWindow(): Element | null {
  * @returns Array of chat window elements
  */
 export function getAllChatWindows(): Element[] {
-  return Array.from(document.querySelectorAll('chat-window'));
+  const legacy = Array.from(document.querySelectorAll('chat-window'))
+  const transcript = resolveTranscript()
+  return legacy.length || !transcript ? legacy : [transcript]
 }
 
 /**
@@ -281,6 +225,9 @@ export function extractUserQueryText(userQueryElement: Element): string {
     return (userQueryElement as HTMLElement).dataset?.questionText || '';
   }
   
+  if (userQueryElement instanceof HTMLElement && userQueryElement.matches(QUESTION)) {
+    return readModernPrompt(userQueryElement) ?? ''
+  }
   // Fallback to text extraction
   const queryTextEl = userQueryElement.querySelector('.query-text');
   const text = (queryTextEl ? (queryTextEl as HTMLElement).innerText : (userQueryElement as HTMLElement).innerText).trim();
@@ -300,8 +247,9 @@ export function extractUserQueryText(userQueryElement: Element): string {
  * @returns Extracted content text
  */
 export function extractModelResponseContent(modelResponseElement: Element): string {
-  const messageContent = modelResponseElement.querySelector('message-content .markdown');
-  return messageContent?.textContent?.trim() || '';
+  if (modelResponseElement.matches(RESPONSE)) return readResponseText(modelResponseElement) ?? ''
+  const content = modelResponseElement.querySelector('message-content')
+  return (content?.querySelector('.markdown') ?? content)?.textContent?.trim() ?? ''
 }
 
 /**
@@ -319,6 +267,7 @@ export function hasChatHistory(chatWindow?: Element | null): boolean {
     return false
   }
   
+  if (isTranscript(container)) return resolveTurns(container, `${QUESTION}, ${RESPONSE}`).length > 0
   // Fast check: just look for the first occurrence of any message element
   // No need to traverse all messages
   const hasUserMessage = !!container.querySelector('user-query')
@@ -345,8 +294,8 @@ export function getChatSummary(chatWindow?: Element | null) {
   }
   
   // Count messages efficiently without parsing content
-  const userMessages = container.querySelectorAll('user-query')
-  const modelMessages = container.querySelectorAll('model-response')
+  const userMessages = messagesIn(container, 'user-query')
+  const modelMessages = messagesIn(container, 'model-response')
   
   const userCount = userMessages.length
   const modelCount = modelMessages.length
