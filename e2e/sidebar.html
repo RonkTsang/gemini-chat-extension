@@ -9,7 +9,18 @@
   #chat-history infinite-scroller { height: 500px; width: 100%; overflow-y: auto; }
   user-query { display: block; height: 520px; padding-left: 200px; }
 </style>
-<chat-app>
+<style>
+  body { --gem-sys-color--surface: #202124; }
+  .right-section { position:absolute; right:12px; top:8px; display:flex; z-index:20 }
+  .conversation-container, input-area-v2 { display:block; width:100%; max-width:760px; margin:auto }
+  input-container, input-area-v2 { --gem-sys-color--surface-bright: white; max-width:none; display:block; height:60px }
+  user-query:has(user-query-content) { padding:0 }
+  user-query-content { display:flex; justify-content:flex-end }
+  .user-query-bubble-with-background { max-width:85% }
+  .user-query-bubble-with-background { background-color:var(--gem-sys-color--surface-container-high, #333) }
+</style>
+<body class="theme-host dark-theme">
+<chat-app-orchestrator id="app-root"><chat-app>
   <bard-sidenav role="navigation">
     <side-navigation-content>
       <infinite-scroller>
@@ -47,11 +58,14 @@
       </mat-action-list>
     </side-navigation-content>
   </bard-sidenav>
+  <main class="chat-app">
+    <top-bar-actions><div class="right-section"></div></top-bar-actions>
   <chat-window>
+    <div class="lm-glow"></div>
     <div id="chat-history">
       <infinite-scroller data-test-id="chat-history-container">
         <div style="height:120px"></div>
-        <user-query><div class="query-text">GPK-PLAIN-11 · Chat Outline regression. Print Amber River and Indigo Lake on separate lines, then list the twelve months, one per line.</div></user-query>
+        <div class="conversation-container"><user-query><user-query-content><span class="user-query-bubble-with-background"><span class="query-text">GPK-PLAIN-11 · Chat Outline regression. Print Amber River and Indigo Lake on separate lines, then list the twelve months, one per line.</span></span></user-query-content></user-query></div>
         <model-response>Sample answer</model-response>
         <user-query>
           <button class="new-file-preview-file" aria-label="gpk-outline.txt"><div class="extension-label">TXT</div></button>
@@ -77,5 +91,6 @@
         </user-query>
       </infinite-scroller>
     </div>
-  </chat-window>
-</chat-app>
+    <input-container><div class="input-area-container"><input-area-v2></input-area-v2></div></input-container>
+  </chat-window></main>
+</chat-app></chat-app-orchestrator>

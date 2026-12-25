@@ -1,3 +1,4 @@
+import { personalizationSteps } from './personalization.dom.ts'
 import { modernFixture, modernSteps } from './modern.dom.ts'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { existsSync } from 'node:fs'
@@ -177,6 +178,11 @@ async function run({ alias, profile: directory, path }: Target) {
       await recheck(url)
       await suite('navigation', navigationSteps(page, worker, enableChatOutline, modern),
         enableChatOutlinePromptNavigation === false ? 'disabled' : undefined)
+    }
+    if (fixture) {
+      for (const [feature, steps] of Object.entries(personalizationSteps(page, worker, modern))) {
+        await suite(feature, steps)
+      }
     }
   } catch (error) {
     const reason = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'unavailable'

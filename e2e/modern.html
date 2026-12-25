@@ -6,7 +6,14 @@ body { margin:0; background:#181818; color:white }
 aside { width:288px }
 main { flex:1 }
 [data-chat-scrollport] { height:100vh; overflow:auto; scroll-padding-top:80px }
-article { max-width:708px; margin:auto; padding-top:56px }
+article { padding-top:56px }
+article > div { max-width:708px; margin:auto }
+[data-test-id=user-query] { display:flex; flex-direction:column; align-items:flex-end }
+[data-test-id=user-query] > div { max-width:85% }
+[data-testid=user-prompt-bubble] { max-width:508px }
+[data-chat-composer-dock] { position:absolute; inset:auto 0 0 }
+[data-chat-composer-dock] > div { max-width:660px; margin:auto }
+[data-test-id=chat-container] { position:relative }
 [data-test-id=model-response] { height:110vh }
 </style>
 <div id="gemini-full-app-root"><div data-root-style="dark" style="display:contents">
@@ -14,7 +21,7 @@ article { max-width:708px; margin:auto; padding-top:56px }
     <nav><div><div><button data-test-id="settings-and-help-button">Settings</button></div></div></nav>
   </aside>
   <main data-lcp-region="island_host">
-    <div data-test-id="chat-container">
+    <div data-test-id="chat-container" data-header-mode="desktop-overlay">
       <div data-testid="chat-split-layout">
         <div data-testid="chat-split-transcript-column">
           <div data-chat-container>
@@ -42,6 +49,9 @@ article { max-width:708px; margin:auto; padding-top:56px }
                 </div></div>
               </div></article>
             </div>
+            <div data-chat-composer-dock><div><div><div><div>
+              <form><div><div data-test-id="prompt-input" contenteditable="true"></div></div></form>
+            </div></div></div></div></div>
           </div>
         </div>
       </div>
