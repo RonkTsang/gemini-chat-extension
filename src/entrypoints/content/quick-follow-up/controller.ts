@@ -1,4 +1,4 @@
-import { isLexical } from './lexical'
+import { isLexical, pasteLexicalDraft } from './lexical'
 import { isTranscript } from '../lagecy/dom'
 import './style.css'
 import 'tippy.js/dist/tippy.css'
@@ -56,7 +56,7 @@ import {
   type EditorSnapshot,
   type EditorBinding,
 } from './dom'
-import { effectiveComment, MAX_SELECTIONS, type SelectionItem, type QuoteAnchor } from './protocol'
+import { serializeMessage, effectiveComment, MAX_SELECTIONS, type SelectionItem, type QuoteAnchor } from './protocol'
 
 const NOTICE_KEYS = [
   'quickFollow.multiSelection.addFailed',
@@ -278,22 +278,37 @@ export function createFollowUpController(
       backup.cleared ||= readRequest(nextBinding.editor) === ''
       if (!restoreBackup()) observeBackupClear(backup)
     }
+    if (isLexical(nextBinding.editor)) {
+      const { editor, richTextarea: form } = nextBinding
+      const intercept = (event: Event) => {
+        if (!enabled || !items.length || event.defaultPrevented || !isCurrentBinding(nextBinding)) return
+        if (submittingButton && (event.composedPath().includes(submittingButton)
+          || (event instanceof SubmitEvent && event.submitter === submittingButton))) return
+        if (event instanceof KeyboardEvent && (event.key !== 'Enter' || event.shiftKey
+          || event.isComposing || event.keyCode === 229 || event.altKey)) return
+        if (event.type === 'click') {
+          const input = resolveInput(nextBinding.chatWindow)
+          if (!input?.sendButton || !event.composedPath().includes(input.sendButton)) return
+        }
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        if (!followUpSend) void sendFollowUp()
+      }
+      editor.addEventListener('keydown', intercept, true)
+      form.addEventListener('click', intercept, true)
+      form.addEventListener('submit', intercept, true)
+      editorInputCleanup = () => {
+        editor.removeEventListener('keydown', intercept, true)
+        form.removeEventListener('click', intercept, true)
+        form.removeEventListener('submit', intercept, true)
+      }
+      return
+    }
     let composing = false
-    let canRepairPrefix = true
     const reconcileDraft = () => {
       if (!enabled || !isCurrentBinding(nextBinding) || composing) return
       const liveIds = new Set(currentSentinelIds(nextBinding.editor))
       const next = items.filter(item => liveIds.has(item.id))
-      const editor = nextBinding.editor
-      if (items.length && isLexical(editor) && (next.length !== items.length
-        || !editor.querySelector('[data-gpk-follow-prefix]')) && hasEditorDraft(editor)) {
-        // Limit repairs if the host repeatedly removes foreign nodes during rendering.
-        if (canRepairPrefix) {
-          canRepairPrefix = false
-          writePrefix(editor, items)
-        }
-        return
-      }
       if (next.length !== items.length) {
         historyAnchors.retire()
         items = next
@@ -303,17 +318,13 @@ export function createFollowUpController(
         syncRequestHeading(nextBinding.editor, items.length > 0)
       }
     }
-    const onInput = () => {
-      canRepairPrefix = true
-      reconcileDraft()
-    }
     const onCompositionStart = () => { composing = true }
     const onCompositionEnd = () => { composing = false; reconcileDraft() }
-    nextBinding.editor.addEventListener('input', onInput)
+    nextBinding.editor.addEventListener('input', reconcileDraft)
     nextBinding.editor.addEventListener('compositionstart', onCompositionStart)
     nextBinding.editor.addEventListener('compositionend', onCompositionEnd)
     editorInputCleanup = () => {
-      nextBinding.editor.removeEventListener('input', onInput)
+      nextBinding.editor.removeEventListener('input', reconcileDraft)
       nextBinding.editor.removeEventListener('compositionstart', onCompositionStart)
       nextBinding.editor.removeEventListener('compositionend', onCompositionEnd)
     }
@@ -435,12 +446,66 @@ export function createFollowUpController(
     })
   }
 
+  let submittingButton: HTMLButtonElement | null = null
+
+  const sendLexical = async (current: EditorBinding, request: string): Promise<boolean> => {
+    const { editor } = current
+    const draft = items
+    const scope = currentScope
+    const payload = serializeMessage(draft, request).trimEnd()
+    const operation = {}
+    followUpSend = operation
+    const active = () => started && enabled && followUpSend === operation && currentScope === scope
+      && isCurrentBinding(current)
+    const valid = () => active() && items === draft && readRequest(editor) === payload
+    let sent = false
+    try {
+      const accepted = await pasteLexicalDraft(editor, payload,
+        () => active() && items === draft && readRequest(editor) === request)
+      if (!accepted || !valid() || !await waitUntilReady(current, valid) || !valid()) return false
+      const input = resolveInput(current.chatWindow)
+      if (!input || !isReadyToSubmit(input)) return false
+      submittingButton = resolveNativeSubmitButton(input)
+      if (!submittingButton) return false
+      try {
+        sent = sendMessage(current.chatWindow).success
+      } finally {
+        submittingButton = null
+      }
+      if (!sent) return false
+      // Keep cards until the host consumes the submitted text.
+      return await new Promise<boolean>(resolve => {
+        const finish = () => {
+          stop()
+          clearTimeout(timer)
+          const cleared = active() && items === draft && readRequest(editor) === ''
+          if (cleared) {
+            historyAnchors.retire()
+            items = []
+            syncCards()
+          }
+          resolve(cleared)
+        }
+        const stop = observeSubmissionClearTransition(editor, payload, finish)
+        const timer = setTimeout(finish, 2500)
+        if (readRequest(editor) === '') finish()
+      })
+    } finally {
+      if (!sent && active() && readRequest(editor) === payload) {
+        await pasteLexicalDraft(editor, request, () => active() && readRequest(editor) === payload)
+      }
+      if (followUpSend === operation) followUpSend = null
+    }
+  }
+
   const sendFollowUp = async (): Promise<boolean> => {
     const currentBinding = resolveCurrentBinding()
     if (!started || !enabled || !currentBinding || !items.length || promptSend || followUpSend) return false
-    if (isLexical(currentBinding.editor) && readRequest(currentBinding.editor) === null) {
-      notice('quickFollow.multiSelection.sendFailed')
-      return false
+    if (isLexical(currentBinding.editor)) {
+      const request = readRequest(currentBinding.editor)
+      const sent = request !== null && await sendLexical(currentBinding, request)
+      if (!sent && started && enabled && isCurrentBinding(currentBinding)) notice('quickFollow.multiSelection.sendFailed')
+      return sent
     }
     writePrefix(currentBinding.editor, items)
     const requestMatches = captureRequestMatch(currentBinding.editor)

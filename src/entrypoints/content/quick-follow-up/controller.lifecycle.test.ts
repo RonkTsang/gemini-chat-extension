@@ -1005,7 +1005,7 @@ it('retains the selection when Lexical rebuilds a nonempty draft and restores it
   await flushMutations()
   expect(controller.hasDraftCards()).toBe(true)
   expect(readRequest(editor)).toBe('Updated')
-  expect(editor.querySelector('[data-gpk-follow-prefix]')).toBeTruthy()
+  expect(editor.querySelector('[data-gpk-follow-prefix]')).toBeNull()
   const submit = document.createElement('button')
   submit.type = 'submit'
   submit.dataset.testId = 'send-button'
@@ -1018,4 +1018,24 @@ it('retains the selection when Lexical rebuilds a nonempty draft and restores it
   expect(submit.click).toHaveBeenCalledOnce()
   expect(controller.hasDraftCards()).toBe(true)
   expect(readRequest(editor)).toBe('Updated')
+})
+
+it('keeps a quote through an empty Lexical redraw and blocks an unaccepted paste', async () => {
+  controller.stop()
+  window.history.replaceState({}, '', '/app')
+  document.body.innerHTML = readFileSync('e2e/modern.html', 'utf8')
+  controller = createFollowUpController(vi.fn())
+  controller.start()
+  const { editor } = resolveInput()!
+  const source = candidate('first')
+  source.scope = source.anchor.conversationId = getConversationScope()
+  controller.add(source)
+  editor.innerHTML = '<p><br></p>'
+  await flushMutations()
+  expect(controller.hasDraftCards()).toBe(true)
+  expect(editor.children).toHaveLength(1)
+  editor.innerHTML = '<p><span data-lexical-text="true">Original</span></p>'
+  expect(await controller.requestSend()).toBe(false)
+  expect(controller.hasDraftCards()).toBe(true)
+  expect(readRequest(editor)).toBe('Original')
 })

@@ -43,8 +43,7 @@ it('binds only a unique composer and settled answer text, leaving Lexical childr
   expect(getContentEditor()).toBe(editor)
   const initial = editor.innerHTML
   writePrefix(editor, [{ id: 'a', selectedText: 'answer', comment: 'comment', revision: 1 }])
-  expect(editor.querySelector('[data-gpk-follow-prefix]')?.textContent).toContain('> answer')
-  expect(editor.querySelector('[data-gpk-follow-sentinel]')).toBeTruthy()
+  expect(editor.innerHTML).toBe(initial)
   writePrefix(editor, [])
   expect(editor.innerHTML).toBe(initial)
   editor.after(editor.cloneNode(true))
@@ -79,7 +78,7 @@ it('excludes nested action labels from model text and accepts only a single sele
   expect(resolveMessageContent(body.querySelector('button'), findCurrentChatWindow()!)).toBeNull()
 })
 
-it('reads two Lexical paragraphs separately from the hidden protocol and binds the same form submit', () => {
+it('reads two Lexical paragraphs without injecting foreign paragraphs and binds the same form submit', () => {
   const editor = resolveEditor()!.editor
   editor.innerHTML = '<p><span data-lexical-text="true">First</span></p><p><span data-lexical-text="true">Second</span></p>'
   const first = editor.firstElementChild
@@ -91,7 +90,7 @@ it('reads two Lexical paragraphs separately from the hidden protocol and binds t
   expect(readRequest(editor)).toBe('First\nSecond')
   writePrefix(editor, [{ id: 'a', selectedText: 'answer', comment: 'note', revision: 1 }])
   expect(readRequest(editor)).toBe('First\nSecond')
-  expect(editor.querySelector('[data-gpk-follow-request]')?.textContent).toBe('## My request:')
+  expect(editor.children).toHaveLength(2)
   expect(isReadyToSubmit(resolveInput()!)).toBe(true)
   submit.disabled = true
   expect(isReadyToSubmit(resolveInput()!)).toBe(false)
@@ -99,4 +98,11 @@ it('reads two Lexical paragraphs separately from the hidden protocol and binds t
   expect(resolveInput()).toBeNull()
   writePrefix(editor, [])
   expect(editor.firstElementChild).toBe(first)
+})
+
+it('decodes only standalone nonbreaking space paragraphs in modern prompt history', () => {
+  const query = document.querySelector('[data-test-id=user-query]')!
+  const content = query.querySelector('[data-testid=user-prompt-content]')!
+  content.innerHTML = '<p># Selected text:</p><p>&nbsp;</p><p>## Selection 1</p><p>&gt; A&nbsp;B</p>'
+  expect(readRawQuery(query)).toBe('# Selected text:\n\n## Selection 1\n> A\u00a0B')
 })

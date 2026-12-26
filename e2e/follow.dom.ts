@@ -62,6 +62,21 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
     const original = await editor.locator('span[data-lexical-text]').allTextContents()
     assert.equal(original.length, 2)
     await form.evaluate(el => {
+      // Simulate a controlled editor accepting plain text, without reading extension-owned nodes.
+      const editor = el.querySelector<HTMLElement>('[data-lexical-editor]')!
+      editor.addEventListener('paste', event => {
+        event.preventDefault()
+        if (window.getSelection()?.getRangeAt(0).toString() !== editor.textContent) return
+        const text = event.clipboardData!.getData('text/plain')
+        editor.replaceChildren(...text.split('\n').map(line => {
+          const row = document.createElement('p')
+          const span = document.createElement('span')
+          span.dataset.lexicalText = 'true'
+          span.textContent = line
+          row.append(line ? span : document.createElement('br'))
+          return row
+        }))
+      })
       el.addEventListener('submit', event => {
         event.preventDefault()
         const input = el.querySelector('[data-lexical-editor]')!
@@ -77,15 +92,10 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
     const first = await annotate(0, 'Ask A')
     const second = await annotate(3, 'Ask B')
     const prefix = editor.locator('[data-gpk-follow-prefix]')
-    assert.equal(await prefix.count(), 1)
-    assert.equal(await prefix.isVisible(), false)
-    assert.equal(await prefix.textContent(),
-      `# Selected text:\n\n## Selection 1\n> ${first}\n\nAsk A\n\n## Selection 2\n> ${second}\n\nAsk B\n\n`)
-    const heading = editor.locator('[data-gpk-follow-request]')
-    assert.equal(await heading.textContent(), '## My request:')
-    assert.equal(await heading.isVisible(), false)
+    assert.equal(await prefix.count(), 0)
+    assert.equal(await cards.count(), 2)
     assert.deepEqual(await editor.locator('span[data-lexical-text]').allTextContents(), original)
-    assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 2)
+    assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 0)
     assert.ok(!(await editor.innerText()).includes('# Selected text:'))
     if (draftSnapshot) await shot('draft')
     await cards.last().hover()
@@ -145,8 +155,8 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
       assert.equal(await cards.count(), 2)
       if (modern) {
         assert.equal((await editor.innerText()).trim(), 'draft')
-        assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 2)
-        assert.ok((await editor.locator('[data-gpk-follow-prefix]').textContent())?.includes('Edited A'))
+        assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 0)
+        assert.equal(await editor.locator('[data-gpk-follow-prefix]').count(), 0)
       }
       await cards.first().hover()
       await cards.first().locator('.gpk-follow-card-action-remove').click()
@@ -181,7 +191,7 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
       await annotate(0, 'Keep')
       await editor.pressSequentially('draft')
       if (modern) {
-        await editor.press('Enter')
+        await editor.press('Shift+Enter')
         await editor.pressSequentially('second')
       }
       const selected = await select(3)
@@ -210,7 +220,7 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
           content.replaceChildren(...sample.split('\n').map(line => {
             const row = document.createElement('p')
             if (!modern) row.className = 'query-text-line'
-            row.textContent = line
+            row.textContent = modern && !line ? '\u00a0' : line
             return row
           }))
         }, { modern, sample })

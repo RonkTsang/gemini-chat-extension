@@ -199,6 +199,7 @@ export function syncRequestHeading(editor: HTMLElement, hasSelections: boolean):
 }
 
 export function writePrefix(editor: HTMLElement, items: readonly SelectionItem[]): void {
+  if (isLexical(editor)) return
   const existingPrefix = [...editor.children].find(node => node.hasAttribute('data-gpk-follow-prefix')) as HTMLElement | undefined
   const existingSentinels = new Map([...editor.children]
     .filter(node => node.hasAttribute('data-gpk-follow-sentinel'))
@@ -355,7 +356,8 @@ export function readRawQuery(userQuery: Element): string | null {
   const lines = readQueryLines(userQuery)
   if (!lines.length) return null
   return [...lines].filter(line => !line.hasAttribute('data-gpk-follow-display'))
-    .map(readQueryLineText).join('\n')
+    .map(line => userQuery.matches(QUESTION) && line.textContent === '\u00a0' ? '' : readQueryLineText(line))
+    .join('\n')
 }
 
 function readQueryLineText(line: HTMLElement): string {
