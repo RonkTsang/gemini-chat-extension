@@ -1,3 +1,4 @@
+import { mountDevIndicator } from '@/dev/content'
 import './lagecy/content';
 import './prompt';
 
@@ -105,6 +106,7 @@ export default defineContentScript({
   matches: ['*://gemini.google.com/*'],
   runAt: 'document_idle',
   async main(ctx) {
+    if (import.meta.env.MODE === 'development' && !import.meta.env.FIREFOX) mountDevIndicator()
     // Log context creation
     console.log('[ContentScript] Context created, isValid:', ctx.isValid)
 

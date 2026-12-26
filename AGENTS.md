@@ -172,3 +172,12 @@ Verifies all locale files against English base.
 
 - Use Conventional Commits: `<type>(<scope>): <description>`.
 - Name branches `<type>/<short-description>`, for example `fix/tab-title-spark-task`.
+
+## Live extension version verification
+
+Before a live development regression, follow [the build verification procedure](docs/agent_guides/live-regression.md#dev-build-verification).
+Record browser and profile, extension ID and loaded directory, latest successful build time, and
+both running entry IDs. Match each to its own entry in the on-disk `gpk-dev.json` after the
+last source change. A missing indicator, stale build, failed build, disconnected context or
+unverified directory means the result is **unverified**. Repeat after any rebuild or reload.
+Never refresh an unsaved conversation to check a version. Use a disposable test tab.

@@ -1,3 +1,4 @@
+import { emitBuildInfo, manual, stampChunk } from './scripts/dev-build'
 import { defineConfig } from 'wxt';
 import type { WxtViteConfig } from 'wxt';
 import svgr from 'vite-plugin-svgr';
@@ -10,11 +11,18 @@ type WxtVitePlugin = NonNullable<WxtViteConfig['plugins']>[number]
 export default defineConfig({
   modules: ['@wxt-dev/module-react', '@wxt-dev/i18n/module'],
   srcDir: 'src',
+  outDirTemplate: manual ? 'chrome-mv3-manual-stage' : undefined,
+  hooks: {
+    'build:manifestGenerated'(wxt) {
+      if (wxt.config.mode === 'development' && wxt.config.browser === 'chrome') emitBuildInfo(wxt.config.outDir)
+    },
+  },
   vite: (configEnv) => ({
     define: {
       global: 'globalThis',
     },
     plugins: [
+      configEnv.mode === 'development' ? { name: 'gpk-stamp', renderChunk: stampChunk } : undefined,
       svgr() as unknown as WxtVitePlugin,
       configEnv.mode === 'production' ? removeConsole({ includes: ['log'] }) as unknown as WxtVitePlugin : undefined,
       process.env.ANALYZE === 'true' ? visualizer({
@@ -87,6 +95,10 @@ export default defineConfig({
       manifest.name = `🔴 ${manifest.name}`
     }
 
+    if (manual && !isProduction) {
+      manifest.name = '[Manual] ' + manifest.name
+      manifest.commands = { 'gpk-reload': { description: 'Reload GPK manual build', suggested_key: { default: 'Alt+Shift+R' } } }
+    }
     return manifest
   },
 });
