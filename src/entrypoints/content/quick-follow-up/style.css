@@ -349,6 +349,17 @@ rich-textarea:has(> .gpk-follow-draft-cards:not(:empty)) {
 }
 
 /* Native text folding must not cut through a rendered selection card. */
+section[data-test-id='user-query'][data-gpk-follow-history='true'] [data-testid='user-prompt-bubble'] > [data-testid='user-prompt-content'] {
+  max-height: none !important;
+  overflow: visible !important;
+  mask-image: none !important;
+}
+
+/* The native fold control is inside the bubble, separate from the turn actions. */
+section[data-test-id='user-query'][data-gpk-follow-history='true'] [data-testid='user-prompt-bubble'] > [data-testid='user-prompt-content'] + div:has(button) {
+  display: none !important;
+}
+
 user-query[data-gpk-follow-history='true'] .query-text {
   max-height: none !important;
   overflow: visible !important;

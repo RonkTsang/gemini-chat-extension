@@ -215,6 +215,19 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
       for (let pass = 0; pass < 2; pass++) {
         await page.reload({ waitUntil: 'domcontentloaded' })
         const first = page.locator(query).first()
+        const content = first.locator('[data-testid=user-prompt-content]')
+        const toggle = first.locator('[data-testid=user-prompt-bubble] button')
+        if (modern) {
+          // Reproduce Gemini's four-line limit and corner fade, without generated classes.
+          await content.evaluate(node => {
+            node.style.cssText = 'max-height:96px;overflow:hidden;mask-image:linear-gradient(black,transparent)'
+            node.parentElement!.style.width = '240px'
+            node.insertAdjacentHTML('afterend', '<div><button>Expand</button></div>')
+          })
+          assert.equal(await toggle.isVisible(), true)
+          assert.equal(await content.evaluate(node => getComputedStyle(node).maxHeight), '96px')
+        }
+        const single = modern && pass === 0
         await first.evaluate((el, { modern, sample }) => {
           const content = el.querySelector(modern ? '[data-testid=user-prompt-content]' : '.query-text')!
           content.replaceChildren(...sample.split('\n').map(line => {
@@ -223,14 +236,30 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
             row.textContent = modern && !line ? '\u00a0' : line
             return row
           }))
-        }, { modern, sample })
+        }, { modern, sample: single ? '# Selected text:\n\n## Selection 1\n> Amber\n\nNote A' : sample })
         const history = first.locator('.gpk-follow-history-cards > [role=listitem]')
-        await history.nth(1).waitFor()
-        assert.equal(await history.count(), 2)
+        await history.nth(single ? 0 : 1).waitFor()
+        assert.equal(await history.count(), single ? 1 : 2)
         assert.match(await history.first().innerText(), /Amber[\s\S]*Note A/)
-        assert.match(await history.last().innerText(), /Indigo[\s\S]*Note B/)
+        if (!single) assert.match(await history.last().innerText(), /Indigo[\s\S]*Note B/)
+        if (modern) {
+          assert.equal(await toggle.isVisible(), false)
+          assert.ok(await content.evaluate(node => {
+            const style = getComputedStyle(node)
+            const bottom = node.getBoundingClientRect().bottom
+            return style.maskImage === 'none' && style.maxHeight === 'none'
+              && node.scrollHeight <= node.clientHeight + 1
+              && [...node.querySelectorAll('[role=listitem], p')].every(row => row.getBoundingClientRect().bottom <= bottom + 1)
+          }))
+        }
         const text = await first.innerText()
-        assert.ok(text.includes('Compare') && !text.includes('## Selection'))
+        assert.ok(!text.includes('## Selection'))
+        if (single) {
+          await first.scrollIntoViewIfNeeded()
+          await shot('history-single')
+          continue
+        }
+        assert.ok(text.includes('Compare'))
         await page.locator('#gemini-prompt-button-container button').waitFor()
         await page.locator('#gemini-entry-icon').hover()
         await page.locator('.toc-item-quote-text').filter({ hasText: 'Amber' }).first().waitFor({ state: 'attached' })
