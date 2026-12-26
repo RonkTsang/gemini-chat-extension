@@ -1,4 +1,4 @@
-import { watch } from 'node:fs'
+import { watch, watchFile } from 'node:fs'
 import { rename, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 
@@ -36,10 +36,17 @@ async function build() {
   }
 }
 if (!process.argv.includes('--once')) {
-  for (const path of ['src', 'public', 'scripts', 'wxt.config.ts', 'package.json', 'tsconfig.json']) {
-    watch(path, { recursive: true }, () => {
-      clearTimeout(timer)
-      timer = setTimeout(build, 350)
+  const schedule = () => {
+    clearTimeout(timer)
+    timer = setTimeout(build, 350)
+  }
+  for (const path of ['src', 'public', 'scripts']) {
+    watch(path, { recursive: true }, schedule)
+  }
+  // macOS may report config reads during WXT builds as change events.
+  for (const path of ['wxt.config.ts', 'package.json', 'tsconfig.json']) {
+    watchFile(path, { interval: 500 }, (current, previous) => {
+      if (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size) schedule()
     })
   }
 }
