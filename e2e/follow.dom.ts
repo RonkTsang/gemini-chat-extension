@@ -38,12 +38,58 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
   }
   const annotate = async (offset: number, comment: string) => {
     const selected = await select(offset)
+    await commentOnSelection(comment)
+    return selected
+  }
+  const commentOnSelection = async (comment: string) => {
     await page.locator('[data-quick-follow=capsule] button').first().click()
     const input = page.locator('[data-quick-follow-comment] textarea').first()
     await input.fill(comment)
     await input.press('Enter')
     await input.waitFor({ state: 'hidden' })
-    return selected
+  }
+  const checkGrid = async () => {
+    const layout = await editor.evaluate(el => {
+      const grid = el.closest('form')!.querySelector(':scope > div:has([data-lexical-editor])')!
+      const row = grid.querySelector(':scope > .gpk-follow-draft-cards')!
+      const tools = grid.querySelector('button[aria-haspopup=menu]')!
+      const model = grid.querySelector('[data-test-id=bard-mode-menu-button]')!
+      const box = grid.getBoundingClientRect()
+      const cards = row.getBoundingClientRect()
+      const input = el.getBoundingClientRect()
+      const left = tools.getBoundingClientRect()
+      const right = model.getBoundingClientRect()
+      return {
+        inside: cards.left >= box.left && cards.right <= box.right && cards.top >= box.top,
+        stacked: cards.height > 0 && cards.bottom <= input.top && input.bottom <= Math.min(left.top, right.top),
+        aligned: left.right <= right.left && Math.max(left.bottom, right.bottom) <= box.bottom,
+        safe: !row.querySelector('button:not([type=button])'),
+      }
+    })
+    assert.deepEqual(layout, { inside: true, stacked: true, aligned: true, safe: true })
+    // Adjacent short selections can overlap. The last marker paints on top.
+    const marker = page.locator('[data-quick-follow-marker]').last()
+    await marker.waitFor()
+    const hits = await marker.evaluate(button => {
+      const host = button.closest<HTMLElement>('.gpk-follow-source-marker')!
+      const input = document.querySelector('[data-chat-composer-dock] [data-lexical-editor]')!
+      const center = (el: Element) => {
+        const rect = el.getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      }
+      const source = center(button)
+      const target = center(input)
+      const clickable = button.contains(document.elementFromPoint(source.x, source.y))
+      // Reproduce the overlap even when the first answer cannot scroll down to the editor.
+      host.style.translate = `${target.x - source.x}px ${target.y - source.y}px`
+      try {
+        const point = center(button)
+        return { clickable, editorOnTop: input.contains(document.elementFromPoint(point.x, point.y)) }
+      } finally {
+        host.style.removeProperty('translate')
+      }
+    })
+    assert.deepEqual(hits, { clickable: true, editorOnTop: true })
   }
   const submission: Step = ['follow.submit', async () => {
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -93,10 +139,26 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
     const second = await annotate(3, 'Ask B')
     const prefix = editor.locator('[data-gpk-follow-prefix]')
     assert.equal(await prefix.count(), 0)
+    // Auto can collapse the row when the snapshot has a tall composer dock.
+    const compact = page.locator('[data-selection-count]')
+    const viewport = page.viewportSize()!
+    if (await compact.isVisible()) {
+      await checkGrid()
+      await compact.click()
+      const entries = page.locator('[data-selection-list] [data-selection-id]')
+      await entries.nth(1).waitFor()
+      assert.equal(await entries.count(), 2)
+      assert.ok((await entries.first().innerText()).includes('Ask A'))
+      assert.ok((await entries.last().innerText()).includes('Ask B'))
+      await page.keyboard.press('Escape')
+      await page.setViewportSize({ ...viewport, height: viewport.height + 500 })
+      await cards.nth(1).waitFor()
+    }
     assert.equal(await cards.count(), 2)
     assert.deepEqual(await editor.locator('span[data-lexical-text]').allTextContents(), original)
     assert.equal(await editor.locator('[data-gpk-follow-sentinel]').count(), 0)
     assert.ok(!(await editor.innerText()).includes('# Selected text:'))
+    await checkGrid()
     if (draftSnapshot) await shot('draft')
     await cards.last().hover()
     await cards.last().locator('.gpk-follow-card-action-edit').click()
@@ -114,6 +176,7 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
       assert.ok(payload.includes(fragment))
     }
     await cards.first().waitFor({ state: 'detached' })
+    await page.setViewportSize(viewport)
     assert.equal(await prefix.count(), 0)
   }]
   if (draftSnapshot) return [submission]
@@ -134,7 +197,46 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
     ['follow.annotations', async () => {
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.locator('.gpk-follow-draft-cards').waitFor({ state: 'attached' })
-      const first = await annotate(0, 'Note A')
+      const gridRadius = () => editor.evaluate(el => {
+        const grid = el.closest('form')!.querySelector(':scope > div:has([data-lexical-editor])')!
+        return getComputedStyle(grid).borderRadius
+      })
+      const radius = modern ? await gridRadius() : null
+      const first = await select(0)
+      const nativeMenus = await page.evaluate(modern => {
+        const portal = document.createElement('div')
+        portal.setAttribute('data-base-ui-portal', '')
+        portal.innerHTML = modern ? `
+          <div role="presentation" data-open data-side="bottom" data-align="center">
+            <div role="toolbar" data-base-ui-focusable data-open aria-label="选中文本操作">
+              <button type="button" aria-label="询问">Ask</button>
+            </div>
+            <div role="toolbar" data-base-ui-focusable><button>Copy</button></div>
+          </div>` : '<highlight-to-ask-menu>Ask</highlight-to-ask-menu>'
+        document.body.append(portal)
+        const displays = Array.from(portal.querySelectorAll('highlight-to-ask-menu, [role=toolbar]'),
+          el => getComputedStyle(el).display === 'none')
+        portal.remove()
+        return displays
+      }, modern)
+      assert.deepEqual(nativeMenus, modern ? [true, false] : [true])
+      await commentOnSelection('Note A')
+      if (modern) {
+        await checkGrid()
+        // An unknown slot must leave the native layout alone and keep the draft usable.
+        const form = page.locator('[data-chat-composer-dock] form')
+        await form.evaluate(el => {
+          const extra = document.createElement('div')
+          extra.dataset.fixtureExtra = ''
+          el.querySelector(':scope > div:has([data-lexical-editor])')!.append(extra)
+        })
+        await page.locator('.gpk-follow-draft-cards:has(+ form)').waitFor()
+        assert.equal(await gridRadius(), radius)
+        await form.locator('[data-fixture-extra]').evaluate(el => el.remove())
+        await form.locator('.gpk-follow-draft-cards').waitFor()
+        await checkGrid()
+        assert.equal(await cards.count(), 1)
+      }
       const second = await annotate(3, 'Note B')
       await cards.nth(1).waitFor()
       if (modern) assert.equal(await page.locator('[data-quick-follow-marker]').count(), 2)
@@ -169,6 +271,7 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
       await cards.first().hover()
       await cards.first().locator('.gpk-follow-card-action-remove').click()
       assert.equal(await cards.count(), 0)
+      if (modern) assert.equal(await gridRadius(), radius)
     }],
     ['follow.template', async () => {
       // The runner creates an isolated, disposable profile for offline fixtures.
@@ -216,13 +319,14 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
         await page.reload({ waitUntil: 'domcontentloaded' })
         const first = page.locator(query).first()
         const content = first.locator('[data-testid=user-prompt-content]')
-        const toggle = first.locator('[data-testid=user-prompt-bubble] button')
+        const toggle = first.locator('[data-fixture-fold]')
         if (modern) {
           // Reproduce Gemini's four-line limit and corner fade, without generated classes.
           await content.evaluate(node => {
             node.style.cssText = 'max-height:96px;overflow:hidden;mask-image:linear-gradient(black,transparent)'
             node.parentElement!.style.width = '240px'
-            node.insertAdjacentHTML('afterend', '<div><button>Expand</button></div>')
+            node.insertAdjacentHTML('beforebegin', '<div><div><button data-fixture-fold>Expand</button></div></div>')
+            node.insertAdjacentHTML('afterend', '<div data-testid="user-turn-actions"><button>Other</button></div>')
           })
           assert.equal(await toggle.isVisible(), true)
           assert.equal(await content.evaluate(node => getComputedStyle(node).maxHeight), '96px')
@@ -244,6 +348,7 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
         if (!single) assert.match(await history.last().innerText(), /Indigo[\s\S]*Note B/)
         if (modern) {
           assert.equal(await toggle.isVisible(), false)
+          assert.equal(await first.locator('[data-testid=user-prompt-bubble] [data-testid=user-turn-actions] button').isVisible(), true)
           assert.ok(await content.evaluate(node => {
             const style = getComputedStyle(node)
             const bottom = node.getBoundingClientRect().bottom

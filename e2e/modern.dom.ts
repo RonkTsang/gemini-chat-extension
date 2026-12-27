@@ -68,7 +68,15 @@ export function modernSteps(page: Page): Step[] {
           node.replaceWith(copy)
         }
       })
-      await page.locator('#gemini-entry-icon').waitFor()
+      const outline = page.locator('#gemini-entry-icon')
+      await outline.waitFor()
+      await page.locator('main [data-testid=chat-split-layout]').evaluate(layout => {
+        layout.insertAdjacentHTML('afterbegin', '<div data-fixture-column><div data-testid="chat-split-transcript-column"></div></div>')
+      })
+      await outline.waitFor({ state: 'detached' })
+      await page.locator('[data-fixture-column]').evaluate(node => node.remove())
+      await outline.waitFor()
+      assert.equal(await outline.count(), 1)
       const entry = page.locator('aside [data-test-id="gemini-power-kit-button"]')
       await entry.waitFor()
       assert.equal(await entry.count(), 1)
@@ -99,7 +107,10 @@ export async function cleanSnapshot(page: Page, html: string): Promise<string> {
 
 export function desktopSteps(page: Page): Step[] {
   return [['desktop.footer', async () => {
-    await page.locator('aside footer > div > div > [data-gpk-tour=settings-entry]:first-child').waitFor()
+    const entry = page.locator('aside footer [data-gpk-tour=settings-entry]')
+    await entry.waitFor()
+    assert.equal(await entry.getAttribute('class'), 'gpk-sidebar-entry')
+    assert.equal(await entry.evaluate(el => el instanceof HTMLElement && el.style.getPropertyValue('--x-height')), '')
     assert.equal(await page.locator('[data-gpk-tour=settings-entry]').count(), 1)
   }], ['desktop.delayed-header', async () => {
     const chat = page.locator('main [data-test-id=chat-container]')
@@ -110,6 +121,58 @@ export function desktopSteps(page: Page): Step[] {
     await chat.evaluate(node => node.setAttribute('data-header-mode', 'desktop-overlay'))
     await tools.waitFor()
     assert.equal(await tools.locator('button').count(), 2)
-    assert.ok(await tools.evaluate(node => node.parentElement?.nextElementSibling?.matches('[data-testid=chat-split-layout]')))
+    const split = chat.locator('[data-testid=chat-split-layout]')
+    await tools.evaluate(node => {
+      const host = node.parentElement!
+      host.dataset.fixtureHeader = ''
+      host.parentElement!.append(host)
+      host.before(document.createElement('div'))
+    })
+    await chat.locator('[data-fixture-header] [data-gpk-desktop-tools=native]').waitFor()
+    await split.evaluate(el => el.insertAdjacentHTML('beforebegin', '<div data-fixture-decoy><button>Other</button></div>'))
+    await chat.locator('[data-gpk-desktop-tools=overlay]').waitFor()
+    assert.equal(await chat.locator('[data-fixture-decoy] [data-gpk-desktop-tools]').count(), 0)
+    await chat.locator('[data-fixture-decoy]').evaluate(el => el.remove())
+    await chat.locator('[data-fixture-header] [data-gpk-desktop-tools=native]').waitFor()
+    assert.equal(await chat.locator('[data-gpk-desktop-tools]').count(), 1)
   }]]
+}
+
+// Only applied to an offline copy, before the extension sees the page.
+export async function disruptModernDom(page: Page, html: string): Promise<string> {
+  return page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, 'text/html')
+    const wrap = (node: Element) => {
+      const wrapper = doc.createElement('div')
+      wrapper.style.display = 'contents'
+      node.replaceWith(wrapper)
+      wrapper.append(node)
+    }
+    const sidebar = doc.querySelector('aside[data-test-id=side-nav]')!
+    const settings = sidebar.querySelector<HTMLElement>('[data-test-id=settings-and-help-button]')
+    if (settings) {
+      settings.classList.add('fixture-poison')
+      settings.style.setProperty('--x-height', '999px')
+      wrap(settings)
+    }
+    const footer = sidebar.querySelector('footer')!
+    wrap(footer)
+    wrap(footer.firstElementChild!)
+    const split = doc.querySelector('[data-testid=chat-split-layout]')!
+    wrap(split.parentElement!)
+    split.before(doc.createElement('div'))
+    const model = doc.querySelector('form button[data-test-id=bard-mode-menu-button]')!
+    wrap(model.parentElement!)
+    wrap(doc.querySelector('form [data-lexical-editor]')!)
+    for (const section of doc.querySelectorAll('section[data-test-id=user-query]')) wrap(section)
+    doc.querySelectorAll('[jslog], [data-ve-uid]').forEach(node => {
+      node.removeAttribute('jslog')
+      node.removeAttribute('data-ve-uid')
+    })
+    const names = new Set(Array.from(doc.querySelectorAll('[class]')).flatMap(node =>
+      [...node.classList].filter(name => /^x[a-z0-9]{4,}$/.test(name))))
+    // Rename both selectors and their class tokens to preserve the original geometry.
+    return '<!DOCTYPE html>' + doc.documentElement.outerHTML.replace(/\bx[a-z0-9]{4,}\b/g,
+      name => names.has(name) ? 'fixture_' + name : name)
+  }, html)
 }

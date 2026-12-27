@@ -411,7 +411,7 @@ pending-response>response-container>div.response-container {
 }
 
 :root[data-gpk-bg-enabled="true"] #gemini-full-app-root > [data-root-style],
-:root[data-gpk-bg-enabled="true"] #gemini-full-app-root > [data-root-style] > div > div:has(> main) {
+:root[data-gpk-bg-enabled="true"] #gemini-full-app-root > [data-root-style] div:has(> main) {
   background-color: transparent !important;
 }
 

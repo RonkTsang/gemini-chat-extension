@@ -143,6 +143,7 @@ export function createFollowUpController(
         if (anchor) highlightQuoteAnchor(anchor)
       }
     }
+    document.documentElement.toggleAttribute('data-gpk-follow-capsule', ui.mode === 'capsule')
     currentUI = ui
     onUIChange(ui)
   }

@@ -1,6 +1,6 @@
 import { followSteps } from './follow.dom.ts'
 import { personalizationSteps } from './personalization.dom.ts'
-import { cleanSnapshot, desktopSteps, modernFixture, modernSteps } from './modern.dom.ts'
+import { cleanSnapshot, desktopSteps, disruptModernDom, modernFixture, modernSteps } from './modern.dom.ts'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, access } from 'node:fs/promises'
@@ -96,9 +96,10 @@ async function run({ alias, profile: directory, path }: Target) {
     if (fixture) {
       let body = modern ? await modernFixture() : await readFile(new URL('./sidebar.html', import.meta.url), 'utf8')
       await context.setOffline(true)
-      if (modern && process.env.GPK_SNAPSHOT) {
+      if (modern && (process.env.GPK_SNAPSHOT || process.env.GPK_DOM_STRESS)) {
         const parser = await context.newPage()
-        body = await cleanSnapshot(parser, body)
+        if (process.env.GPK_SNAPSHOT) body = await cleanSnapshot(parser, body)
+        if (process.env.GPK_DOM_STRESS) body = await disruptModernDom(parser, body)
         await parser.close()
       }
       await context.route(/^https?:/, route => route.request().url() === appUrl

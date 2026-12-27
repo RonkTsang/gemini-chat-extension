@@ -148,6 +148,28 @@ const removeAllBadgeDots = () => {
 
 const injectEntryStyle = () => {
   const css = `
+button.gpk-sidebar-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding-block: 0;
+  border: none;
+  border-radius: 20px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+button.gpk-sidebar-entry:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+button.gpk-sidebar-entry:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+button.gpk-sidebar-entry > svg { flex-shrink: 0; }
+
 [${MAVATAR_ENTRY_ATTR}] {
   box-sizing: border-box;
   display: flex;
@@ -663,7 +685,7 @@ const ensureModernEntry = (): boolean => {
     return false
   }
 
-  const { sidebar, anchor, inFooter, settings } = target
+  const { sidebar, anchor, inFooter } = target
   bindDesktopObservers(anchor, sidebar)
   const collapsed = sidebar.dataset.collapsed === 'true'
   if (!modernEntry) {
@@ -673,20 +695,11 @@ const ensureModernEntry = (): boolean => {
     modernEntry.setAttribute('aria-label', POWER_KIT_LABEL)
     modernEntry.title = POWER_KIT_LABEL
     modernEntry.innerHTML = getPowerKitIconSvg() + '<span></span>'
-    Object.assign(modernEntry.style, {
-      display: 'flex', alignItems: 'center', font: 'inherit', fontSize: '14px',
-    })
+    injectEntryStyle()
+    modernEntry.className = 'gpk-sidebar-entry'
     bindSettingsOpenHandler(modernEntry)
   }
   const button = modernEntry
-  setAttrIfDifferent(button, 'class', settings?.className ?? '')
-  button.style.width = settings ? '' : '100%'
-  button.style.height = settings ? '' : '32px'
-  button.style.background = settings ? '' : 'transparent'
-  button.style.color = settings ? '' : 'inherit'
-  button.style.border = settings ? '' : '0'
-  button.style.cursor = 'pointer'
-  button.style.setProperty('--x-height', settings?.style.getPropertyValue('--x-height') ?? '')
   button.style.justifyContent = collapsed ? 'center' : 'flex-start'
   button.style.gap = collapsed ? '0' : '12px'
   button.style.paddingInline = collapsed ? '0' : '16px'

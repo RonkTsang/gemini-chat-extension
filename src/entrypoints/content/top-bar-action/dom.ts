@@ -9,9 +9,16 @@ export function desktopChat(): HTMLElement | null {
 }
 
 export function desktopActions(chat: HTMLElement): HTMLElement | null {
-  const splits = chat.querySelectorAll(`:scope > div > ${SPLIT}`)
-  const slot = splits.length === 1 ? splits[0].previousElementSibling : null
-  return slot instanceof HTMLDivElement && !slot.matches(TOOLBAR) ? slot : null
+  const splits = chat.querySelectorAll(SPLIT)
+  if (splits.length !== 1) return null
+  const split = splits[0]
+  const owner = split.parentElement
+  if (!owner) return null
+  // Exclude our own controls so they cannot keep a stale host alive.
+  const candidates = [...owner.querySelectorAll<HTMLElement>(':scope > div')].filter(branch =>
+    branch !== split && !branch.matches(TOOLBAR)
+    && [...branch.querySelectorAll('a[href], button')].some(action => !action.closest(TOOLBAR)))
+  return candidates.length === 1 ? candidates[0] : null
 }
 
 export function changesDesktopChat(records: MutationRecord[]): boolean {
@@ -21,7 +28,8 @@ export function changesDesktopChat(records: MutationRecord[]): boolean {
       return target instanceof Element && (target.matches(CHAT) || target.matches(SPLIT)
         || record.oldValue === 'chat-container' || record.oldValue === 'chat-split-layout')
     }
-    if (target instanceof Element && (target.matches(DESKTOP) || target.parentElement?.matches(DESKTOP))) return true
+    if (target instanceof Element && target.closest(DESKTOP)
+      && !target.closest(SPLIT) && !target.closest(TOOLBAR)) return true
     return [...record.addedNodes, ...record.removedNodes].some(node =>
       node instanceof Element && (node.matches(TOOLBAR) || node.matches(CHAT)
         || node.querySelector(CHAT) || node.querySelector(TOOLBAR)))

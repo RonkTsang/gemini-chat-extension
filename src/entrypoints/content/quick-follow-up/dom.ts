@@ -33,7 +33,16 @@ const QUOTE_CONTEXT_LENGTH = 48
 export function hideNativeAskMenu(): () => void {
   const style = document.createElement('style')
   style.setAttribute('data-gpk-follow-native-ask', '')
-  style.textContent = 'highlight-to-ask-menu { display: none !important; }'
+  // Gemini mounts the selection action in a Base UI portal. Keep other toolbars visible.
+  style.textContent = `
+    highlight-to-ask-menu { display: none !important; }
+    html[data-gpk-follow-capsule] [data-base-ui-portal] > [role="presentation"][data-open][data-side][data-align="center"]
+    > [role="toolbar"][data-base-ui-focusable][data-open][aria-label]:has(
+      > button[type="button"][aria-label]:only-child
+    ) {
+      display: none !important;
+    }
+  `
   document.head.append(style)
   return () => style.remove()
 }
@@ -720,6 +729,18 @@ export function resolveQueryText(userQuery: Element): HTMLElement | null {
     return prompts.length === 1 ? prompts[0] : null
   }
   return userQuery.querySelector<HTMLElement>('.query-text')
+}
+
+// Gemini exposes no stable ID for Expand. Only accept a single standalone
+// control outside the content and outside any other named action region.
+export function resolveHistoryFoldControl(content: HTMLElement): HTMLElement | null {
+  const bubble = content.closest('[data-testid="user-prompt-bubble"]')
+  if (!bubble) return null
+  const controls = [...bubble.querySelectorAll('button')].filter(button =>
+    !content.contains(button) && button.closest('[data-testid]') === bubble)
+  if (controls.length !== 1) return null
+  const group = controls[0].parentElement
+  return group?.matches('div') && group !== bubble && group.childElementCount === 1 ? group : null
 }
 
 export function readQueryLines(userQuery: Element): HTMLElement[] {

@@ -2,7 +2,7 @@ import tippy, { type Instance } from 'tippy.js'
 
 import { t } from '@/utils/i18n'
 import { mountCompactDraftCards } from './compact-draft-cards'
-import { hasQuoteAnchor, readQueryLines, readRawQuery, resolveHistoryRequestHeading, resolveQueryText } from './dom'
+import { hasQuoteAnchor, readQueryLines, readRawQuery, resolveHistoryFoldControl, resolveHistoryRequestHeading, resolveQueryText } from './dom'
 import { effectiveComment, parseDisplayMessage, type SelectionItem } from './protocol'
 
 const I18N = 'quickFollow.multiSelection'
@@ -16,6 +16,7 @@ export type CardCallbacks = {
 }
 
 type HistoryState = {
+  foldControl: HTMLElement | null
   queryText: HTMLElement
   lines: HTMLElement[]
   displays: string[]
@@ -367,6 +368,7 @@ export function renderHistory(
 ): () => void {
   const existing = historyStates.get(userQuery)
   const queryText = resolveQueryText(userQuery)
+  const foldControl = queryText && resolveHistoryFoldControl(queryText)
   const raw = readRawQuery(userQuery)
   const parsed = raw === null ? null : parseDisplayMessage(raw, legacyPrefix)
   const rows = readQueryLines(userQuery)
@@ -377,6 +379,7 @@ export function renderHistory(
   if (
     existing && parsed
     && existing.view.isConnected
+    && existing.foldControl === foldControl
     && existing.queryText === queryText
     && existing.raw === raw
     && existing.lines.length === lines.length
@@ -455,7 +458,8 @@ export function renderHistory(
   const priorAttributes = Object.fromEntries(attributeNames.map(name => [name, userQuery.getAttribute(name)]))
   lines.forEach(line => { line.style.display = 'none' })
   queryText.insertBefore(view, heading ? lines[0] : null)
-  const state: HistoryState = { queryText, lines, displays, raw, view, tooltip: historyTooltips, priorAttributes }
+  foldControl?.setAttribute('data-gpk-follow-fold', '')
+  const state: HistoryState = { foldControl, queryText, lines, displays, raw, view, tooltip: historyTooltips, priorAttributes }
   historyStates.set(userQuery, state)
   userQuery.setAttribute('data-gpk-follow-history', 'true')
   userQuery.setAttribute('data-is-quote', 'true')
@@ -477,6 +481,7 @@ export function restoreHistory(userQuery: Element): void {
 function disposeHistoryState(userQuery: Element, state: HistoryState): void {
   state.tooltip.forEach(instance => instance.destroy())
   state.lines.forEach((line, index) => { line.style.display = state.displays[index] ?? '' })
+  state.foldControl?.removeAttribute('data-gpk-follow-fold')
   state.view.remove()
   for (const [name, value] of Object.entries(state.priorAttributes)) {
     if (value === null) userQuery.removeAttribute(name)

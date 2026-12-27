@@ -28,11 +28,11 @@ const STYLE = `
 }
 
 :root[${USER_MESSAGE_LEFT_ATTR}] ${PROMPT_ROW},
-:root[${USER_MESSAGE_LEFT_ATTR}] ${PROMPT_ROW} > div:has(> ${BUBBLE}) {
+:root[${USER_MESSAGE_LEFT_ATTR}] ${PROMPT_ROW} div:has(${BUBBLE}) {
   align-items: flex-start !important;
 }
 
-:root[${USER_MESSAGE_FULL_WIDTH_ATTR}] ${PROMPT_ROW} > div:has(> ${BUBBLE}),
+:root[${USER_MESSAGE_FULL_WIDTH_ATTR}] ${PROMPT_ROW} div:has(${BUBBLE}),
 :root[${USER_MESSAGE_FULL_WIDTH_ATTR}] ${PROMPT_ROW} ${BUBBLE} {
   max-width: 100% !important;
 }

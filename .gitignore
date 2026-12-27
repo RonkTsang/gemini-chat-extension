@@ -37,3 +37,6 @@ __pycache__/
 
 # Local browser regression data
 .gpk-monitor/
+# Browser-saved Gemini pages and their companion resources
+/* - Google Gemini.html
+/* - Google Gemini_files/

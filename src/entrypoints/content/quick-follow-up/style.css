@@ -19,6 +19,12 @@
   transform: translateY(-100%);
 }
 
+/* Modern Gemini paints the transcript at 0 and the composer dock at 1.
+   Markers follow the transcript in DOM order, so they sit above the text at 0. */
+[data-chat-container] > .gpk-follow-source-marker {
+  z-index: 0;
+}
+
 .gpk-follow-source-marker-button {
   all: unset;
   box-sizing: border-box;
@@ -376,14 +382,13 @@ rich-textarea:has(> .gpk-follow-draft-cards:not(:empty)) {
 }
 
 /* Native text folding must not cut through a rendered selection card. */
-section[data-test-id='user-query'][data-gpk-follow-history='true'] [data-testid='user-prompt-bubble'] > [data-testid='user-prompt-content'] {
+section[data-test-id='user-query'][data-gpk-follow-history='true'] [data-testid='user-prompt-bubble'] [data-testid='user-prompt-content'] {
   max-height: none !important;
   overflow: visible !important;
   mask-image: none !important;
 }
 
-/* The native fold control is inside the bubble, separate from the turn actions. */
-section[data-test-id='user-query'][data-gpk-follow-history='true'] [data-testid='user-prompt-bubble'] > [data-testid='user-prompt-content'] + div:has(button) {
+[data-gpk-follow-fold] {
   display: none !important;
 }
 

@@ -12,7 +12,7 @@
   --gpk-accent: var(--theme-200);
 }
 
-#gemini-full-app-root [data-root-style] > div > div:has(> main) {
+#gemini-full-app-root [data-root-style] div:has(> main) {
   background-color: var(--gpk-page) !important;
 }
 
