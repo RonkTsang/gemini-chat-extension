@@ -1,3 +1,4 @@
+import { resolveComposer } from '../composer.dom'
 import {
   COMPOSER_DOCK, LEXICAL, PROMPT, QUESTION, RESPONSE, RESPONSE_BODY, TRANSCRIPT,
   anonymousTurnId, isTranscript, resolveLexicalEditor, resolveTranscript, resolveTurns, responseBody,
@@ -62,6 +63,17 @@ export function resolveEditor(chatWindow: Element | null = findCurrentChatWindow
   const richTextarea = editor.closest<HTMLElement>('rich-textarea')
   if (!richTextarea) return null
   return { chatWindow, richTextarea, editor }
+}
+
+export function resolveDraftAnchor({ editor, richTextarea }: EditorBinding): HTMLElement {
+  if (!isLexical(editor)) return editor
+  const composer = resolveComposer(editor)
+  if (!composer) return richTextarea
+  const { slots, modelGroup } = composer
+  if (slots.length !== 3 || !slots.every(slot => slot.matches('div'))) return richTextarea
+  const tools = slots.find(slot => slot !== modelGroup && !slot.contains(editor))
+  if (!tools?.querySelector('button[type="button"][aria-haspopup="menu"]')) return richTextarea
+  return slots[0]
 }
 
 export function resolveInput(chatWindow: Element | null = findCurrentChatWindow()): InputBinding | null {

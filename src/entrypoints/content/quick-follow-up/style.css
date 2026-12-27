@@ -113,6 +113,33 @@ rich-textarea:has(> .gpk-follow-draft-cards:not(:empty)) {
   margin: 0 0 6px;
 }
 
+/* Keep Gemini's inline grid placement intact when the last selection is removed. */
+[data-chat-composer-dock] form div:has(> .gpk-follow-draft-cards:not(:empty):not([hidden])) {
+  border-radius: 32px !important;
+  row-gap: 8px !important;
+
+  > .gpk-follow-draft-cards {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin: 0 !important;
+  }
+
+  > div:has([data-lexical-editor="true"]) {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+  }
+
+  > div:has(button[aria-haspopup="menu"]):not(:has(button[data-test-id="bard-mode-menu-button"])) {
+    grid-column: 1 / 3 !important;
+    grid-row: 3 !important;
+  }
+
+  > div:has(button[data-test-id="bard-mode-menu-button"]) {
+    grid-column: 3 / 4 !important;
+    grid-row: 3 !important;
+  }
+}
+
 .gpk-follow-draft-cards:empty {
   display: none;
 }

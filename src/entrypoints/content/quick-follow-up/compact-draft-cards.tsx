@@ -87,6 +87,7 @@ function CompactDraftCards({ items, disabled, callbacks, onOpen, ref }: CompactP
     >
       <Popover.Trigger asChild>
         <Button
+          type="button"
           ref={trigger}
           data-quick-follow-popover=""
           data-selection-count=""
@@ -197,6 +198,7 @@ function CompactDraftCards({ items, disabled, callbacks, onOpen, ref }: CompactP
                   </chakra.button>
                   <Flex gap={0} flexShrink={0}>
                     <IconButton
+                      type="button"
                       size="xs"
                       variant="ghost"
                       color="fg.muted"
@@ -209,6 +211,7 @@ function CompactDraftCards({ items, disabled, callbacks, onOpen, ref }: CompactP
                       }}
                     ><FiEdit2 /></IconButton>
                     <IconButton
+                      type="button"
                       size="xs"
                       variant="ghost"
                       color="fg.muted"

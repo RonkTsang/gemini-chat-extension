@@ -13,6 +13,8 @@ article > div { max-width:708px; margin:auto }
 [data-testid=user-prompt-bubble] { max-width:508px }
 [data-chat-composer-dock] { position:absolute; inset:auto 0 0 }
 [data-chat-composer-dock] > div { max-width:660px; margin:auto }
+[data-chat-composer-dock] form > div { display:grid; grid-template-columns:auto minmax(0,1fr) auto; padding:12px; border-radius:9999px }
+[data-chat-composer-dock] form > div > div { grid-row:1 }
 [data-test-id=chat-container] { position:relative }
 [data-test-id=model-response] { height:110vh }
 </style>

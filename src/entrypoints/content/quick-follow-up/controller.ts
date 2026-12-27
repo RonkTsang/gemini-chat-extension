@@ -44,6 +44,7 @@ import {
   observeSubmissionClearTransition,
   readRequest,
   replaceRequestText,
+  resolveDraftAnchor,
   resolveInput,
   resolveEditor,
   resolveInputContainer,
@@ -177,7 +178,7 @@ export function createFollowUpController(
   const mountCards = (nextBinding: EditorBinding, layout: DraftLayout) => {
     cards?.destroy()
     draftLayout = layout
-    const anchor = isLexical(nextBinding.editor) ? nextBinding.richTextarea : nextBinding.editor
+    const anchor = resolveDraftAnchor(nextBinding)
     cards = mountDraftCards(anchor, {
       onRemove: id => remove(id),
       onComment: id => openQuickComment(id),
@@ -260,7 +261,11 @@ export function createFollowUpController(
   }
 
   const mountEditor = (nextBinding: EditorBinding) => {
-    if (binding?.editor === nextBinding.editor) {
+    if (binding?.editor === nextBinding.editor && binding.richTextarea === nextBinding.richTextarea) {
+      if (cards && isLexical(nextBinding.editor)) {
+        const anchor = resolveDraftAnchor(nextBinding)
+        if (cards.element.nextElementSibling !== anchor) anchor.before(cards.element)
+      }
       binding = nextBinding
       return
     }
