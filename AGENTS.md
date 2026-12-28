@@ -18,10 +18,17 @@ Project uses PNPM (pinned via `packageManager` in `package.json`).
 
 ### Development
 ```bash
-pnpm dev            # Chromium-based browser
-pnpm dev:firefox    # Firefox
+pnpm dev                # Chromium with live reload
+pnpm dev:firefox        # Firefox with live reload
+pnpm dev:manual         # Watch and build for Chromium with manual reload
+pnpm dev:manual --once  # Build once for manual reload
 ```
-Starts WXT in watch mode, loads the extension, and enables live reload.
+
+Use `pnpm dev:manual` when you need to control when the extension and test tab reload, such as when other Gemini tabs contain unsaved drafts. The script replaces `.output/chrome-mv3-manual` after a successful build and keeps the last successful output if a build fails. Run only one manual build process at a time.
+
+1. On first use, load `.output/chrome-mv3-manual` as an unpacked extension in `chrome://extensions` or `edge://extensions`. The manual build has its own extension ID and storage. Enable only one Power Kit build in the profile.
+2. After `[GPK DEV] Ready to reload` appears, use **Reload extension + tab** in the DEV panel on a disposable Gemini tab. The button requests a refresh of the current tab only. Reloading the extension also invalidates old extension contexts in other tabs.
+3. Before running a live regression, follow the [dev build verification procedure](docs/agent_guides/live-regression.md#dev-build-verification) to confirm that the running extension matches the latest build.
 
 ### Build & Package
 ```bash
