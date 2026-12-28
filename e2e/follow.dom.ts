@@ -307,7 +307,17 @@ export function followSteps(page: Page, modern: boolean, draftSnapshot = false):
         assert.ok(text.indexOf('second') > text.indexOf('draft') && text.indexOf('Explain') > text.indexOf('second'))
         await page.locator('[data-model-response-turn-id]').first()
           .evaluate(el => el.setAttribute('data-model-response-turn-id', 'fixture-switch'))
-        await cards.first().waitFor({ state: 'detached' })
+        const originalPath = new URL(page.url()).pathname
+        if (originalPath.startsWith('/app/')) {
+          // A saved conversation is scoped by route, not the first response ID.
+          const nextPath = await page.locator('a[data-conversation-id]:not([aria-current])').first().getAttribute('href')
+          assert.ok(nextPath && nextPath !== originalPath)
+          await page.evaluate(path => history.pushState(null, '', path), nextPath)
+          await cards.first().waitFor({ state: 'detached' })
+          await page.evaluate(path => history.replaceState(null, '', path), originalPath)
+        } else {
+          await cards.first().waitFor({ state: 'detached' })
+        }
       }
     }],
     ...(modern ? [submission] : []),

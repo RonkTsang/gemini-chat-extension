@@ -1,0 +1,43 @@
+/* Illustrative desktop skin. These sizes and colors are not captured evidence. */
+* { box-sizing:border-box }
+body { background:#131314; color:#e3e3e3; font:15px/1.65 system-ui,sans-serif; color-scheme:dark }
+button { color:inherit; background:none; border:0; font:inherit }
+aside { width:292px; background:#1e1f20; padding:16px 12px; flex-shrink:0 }
+aside > div { display:flex; flex-direction:column; height:calc(100vh - 32px) }
+aside > div > nav:first-child { padding:0 12px; display:flex; align-items:center; justify-content:space-between }
+aside > div > nav:first-child::before { content:'☰'; font-size:20px }
+aside > div > nav:nth-child(2) { flex:1; min-height:0; display:flex; flex-direction:column }
+aside > div > nav:nth-child(2)::before { content:'近期对话'; font-size:14px; font-weight:600; padding:32px 16px 12px }
+aside [data-id] { height:calc(100vh - 258px)!important; scrollbar-width:thin; scrollbar-color:#47484b transparent }
+[data-test-id=conversation] { display:flex; align-items:center; border-radius:22px; margin:2px 2px; padding:0 12px 0 16px; font-size:14px }
+[data-test-id=conversation]:hover { background:#303134 }
+[data-test-id=conversation]:has([aria-current]) { background:#004a77; color:#c2e7ff }
+[data-test-id=conversation] a { color:inherit; text-decoration:none; flex:1; min-width:0; padding:8px 0 }
+[data-test-id=conversation-title] { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+[data-test-id=actions-menu-button] { visibility:hidden }
+[data-test-id=conversation]:is(:hover,:has([aria-current])) button { visibility:visible }
+aside footer { padding:8px 12px }
+aside footer > div > div { display:flex; flex-direction:column; align-items:start; gap:10px }
+main { min-width:0 }
+[data-test-id=chat-container] > div > div:first-child { position:absolute; top:0; width:100%; height:68px; display:flex; align-items:center; gap:14px; padding:0 24px; z-index:3; background:#131314 }
+[data-test-id=chat-container] > div > div:first-child::before { content:'Gemini'; font-size:22px; font-weight:500; margin-right:auto }
+#avatar { background:#634994; width:34px; height:34px; border-radius:50%; font-weight:600; order:5 }
+article { padding:92px 32px 170px }
+article > div { max-width:740px }
+[data-testid=user-prompt-bubble] { background:#282a2c; padding:12px 20px; border-radius:24px 5px 24px 24px; margin-bottom:22px }
+[data-testid=user-prompt-bubble] p { margin:0 }
+[data-testid=user-turn-actions], [data-testid=user-submitted-quotes] { display:none }
+[data-test-id=model-response] { height:auto; position:relative; padding:0 0 28px 42px; line-height:1.85; font-size:16px }
+[data-test-id=model-response]::before { content:'✦'; position:absolute; left:0; top:-10px; font-size:28px; color:#8ab4f8 }
+[data-model-response-turn-id] p { margin:0 0 12px }
+[data-testid=chat-response-action-bar] { color:#aaaeb6; display:flex; gap:10px }
+[data-chat-composer-dock] { padding:30px 20px 12px; background:linear-gradient(transparent,#131314 22%) }
+[data-chat-composer-dock] > div { max-width:740px }
+[data-chat-composer-dock] form > div { border-radius:28px; border:1px solid #464749; background:#1e1f20; padding:18px; gap:14px; align-items:center }
+[data-test-id=prompt-input] { min-height:32px; outline:none; overflow:auto; max-height:100px }
+[data-test-id=prompt-input] p { margin:0 }
+[data-test-id=prompt-input]:has(p:only-child > br:only-child):not(:focus)::before { content:'问问 Gemini'; position:absolute; color:#a9acb1; pointer-events:none }
+[data-chat-composer-dock]::after { display:block; text-align:center; margin-top:10px; font-size:12px; color:#a5a8ad; content:'公开来源 · 离线重建　 /　29 条模拟对话　 /　输入不会发送' }
+@media(max-width:760px) { aside { width:220px } article { padding-inline:16px } }
+body:has(#gemini-toc-controls) [data-test-id=chat-container] > div > div:first-child::before { content:'' }
+[data-chat-composer-dock] form > div > div:last-child { display:flex; gap:14px; align-items:center }

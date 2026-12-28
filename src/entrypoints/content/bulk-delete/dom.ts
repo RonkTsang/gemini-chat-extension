@@ -93,7 +93,16 @@ function findChatSections(scope: ParentNode): HTMLElement[] {
   return chatSections
 }
 
+// Modern history is an offline compatibility sample only. Mixed layouts must not
+// let a surviving legacy header activate selection on the new page.
+export function hasModernChatLayout(root: ParentNode = document): boolean {
+  return Boolean(root.querySelector('aside[data-test-id="side-nav"]')
+    || root.querySelector('[data-testid="chat-split-layout"]')
+    || root.querySelector('nav div[data-test-id="conversation"] a[data-conversation-id]'))
+}
+
 export function findChatHeader(root: ParentNode = document): HTMLElement | null {
+  if (hasModernChatLayout(root)) return null
   for (const scope of getSidenavScopes(root)) {
     for (const section of findChatSections(scope)) {
       for (const selector of CHAT_HEADER_SELECTORS) {
@@ -451,7 +460,8 @@ function findRowForLink(link: HTMLAnchorElement): HTMLElement {
   return candidate
 }
 
-export function getChatRows(root: ParentNode = document): ChatRow[] {
+function collectChatRows(root: ParentNode): ChatRow[] {
+  if (hasModernChatLayout(root)) return []
   const rows: ChatRow[] = []
   const seen = new Set<string>()
 
@@ -472,40 +482,66 @@ export function getChatRows(root: ParentNode = document): ChatRow[] {
       ...conversation,
       row,
       link,
-      checkbox: Array.from(row.querySelectorAll<HTMLInputElement>('.gpk-bulk-delete-checkbox'))
-        .find(checkbox => checkbox.getAttribute(CONVERSATION_KEY_ATTR) === conversation.key),
     })
   })
 
   return rows
 }
 
-export function reconcileChatCheckboxes(selectedKeys: Set<string>, onChange: (key: string, selected: boolean) => void): ChatRow[] {
-  const rows = getChatRows()
+export function getChatRows(root: ParentNode = document): ChatRow[] {
+  const rows = collectChatRows(root)
+  for (const item of rows) {
+    item.checkbox = Array.from(item.row.querySelectorAll<HTMLInputElement>(CHECKBOX_SELECTOR))
+      .find(input => input.getAttribute(CONVERSATION_KEY_ATTR) === item.key)
+  }
+  return rows
+}
 
+function stopCheckboxPropagation(event: Event): void {
+  event.stopPropagation()
+}
+
+export function reconcileChatCheckboxes(selectedKeys: Set<string>, onChange: (key: string, selected: boolean) => void): ChatRow[] {
+  return syncRowCheckboxes(collectChatRows(document), selectedKeys, onChange)
+}
+
+export function syncRowCheckboxes(
+  rows: ChatRow[],
+  selectedKeys: Set<string>,
+  onChange: (key: string, selected: boolean) => void,
+): ChatRow[] {
   rows.forEach((chatRow, index) => {
     chatRow.row.setAttribute(ROW_ATTR, 'true')
     chatRow.row.dataset.gpkConversationKey = chatRow.key
     chatRow.link.setAttribute(CONTENT_ATTR, 'true')
 
-    let checkbox = chatRow.checkbox
+    let checkbox: HTMLInputElement | undefined
+    for (const input of chatRow.row.querySelectorAll<HTMLInputElement>(CHECKBOX_SELECTOR)) {
+      if (!checkbox && input.getAttribute(CONVERSATION_KEY_ATTR) === chatRow.key) {
+        checkbox = input
+      } else {
+        input.remove()
+      }
+    }
     if (!checkbox) {
       checkbox = document.createElement('input')
       checkbox.type = 'checkbox'
       checkbox.className = 'gpk-bulk-delete-checkbox'
       checkbox.setAttribute('data-gpk-testid', 'conversation-checkbox')
       checkbox.setAttribute(CONVERSATION_KEY_ATTR, chatRow.key)
-      checkbox.dataset.index = String(index)
       checkbox.setAttribute('aria-label', t('bulkDelete.selectConversation'))
-      checkbox.addEventListener('pointerdown', event => event.stopPropagation())
-      checkbox.addEventListener('mousedown', event => event.stopPropagation())
-      checkbox.addEventListener('click', event => event.stopPropagation())
-      checkbox.addEventListener('change', () => onChange(chatRow.key, Boolean(checkbox?.checked)))
       chatRow.row.insertBefore(checkbox, chatRow.row.firstChild)
     }
 
-    checkbox.checked = selectedKeys.has(chatRow.key)
-    chatRow.checkbox = checkbox
+    // Cloned rows retain attributes but lose listeners. Rebind without stacking handlers.
+    const input = checkbox
+    input.dataset.index = String(index)
+    input.onpointerdown = stopCheckboxPropagation
+    input.onmousedown = stopCheckboxPropagation
+    input.onclick = stopCheckboxPropagation
+    input.onchange = () => onChange(chatRow.key, input.checked)
+    input.checked = selectedKeys.has(chatRow.key)
+    chatRow.checkbox = input
   })
 
   return rows

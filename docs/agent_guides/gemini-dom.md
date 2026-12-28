@@ -1,15 +1,42 @@
-# Gemini DOM Guide
+# Gemini DOM 选择器指引
 
-Applies to code that queries, traverses, observes, or mutates Gemini-owned DOM.
+适用于查询、遍历、监听或修改 Gemini 原生 DOM 的代码。**容忍布局变化，只校验当前操作必需的身份和归属。** 每加一个限制，先问它能排除哪种误匹配，以及它会让哪些正常页面失效。
 
-- **Evidence:** Inspect the current live DOM or a captured fixture before changing selectors. Do not add selectors for an unobserved DOM shape.
-- **Precise identity:** Resolve through a verified ownership chain, scoped at each step; for example, `conversation key -> unique row -> row-local action trigger -> native button`. Prefer stable technical attributes, element semantics, explicit ownership references, and route identity.
-- **Candidates:** Each fallback must be a complete, observed selector contract, evaluated and validated independently in priority order. Do not use a broad union to hide which contract matched.
-- **No guessing:** Do not identify nodes through arbitrary parent/sibling searches, keyword or icon scoring, localized text, transient classes, visibility, or geometry. Zero or multiple matches must fail; destructive operations must never widen the search.
-- **Code boundary:** Keep Gemini selectors and pure resolvers in a feature-local `dom.ts`, `*.dom.ts`, or `selectors.ts`/`resolver.ts`. Workflow and UI code call named resolvers instead of embedding selectors.
+## 选择与定位
 
-## Modern desktop regression
+1. **先看证据。** 根据真实页面或脱敏采集确定节点及其归属。区分已观察结构和测试补齐的外壳、样式、数据。不要为猜测的结构添加生产选择器。
+2. **先限定范围，再用简单 CSS。** 从已确认的侧栏、对话栏、表单或消息行内查询。优先使用有明确含义的属性、原生语义和路由身份。按实际拼写区分 `data-test-id` 与 `data-testid`。
+3. **保留语义边界，允许增加包装层。** 默认使用后代选择器。需要排除嵌套列表、引用卡片等干扰时，用 `closest()` 验证最近的所属容器。只有直接父子关系本身决定归属时才用 `>`。
+4. **新旧版分别解析。** 每条回退路径都要有采集依据，并独立验证归属。不要用宽泛的逗号选择器混合不同结构。选择器和纯定位函数集中在功能目录的 `dom.ts`、`*.dom.ts`、`selectors.ts` 或 `resolver.ts`。
 
-- Resolve native regions from their semantic owners and unique controls. Do not use telemetry (`jslog`, `data-ve-uid`), generated class names, wrapper depth, or sibling indices as identity. Use adjacency only to position an extension element after identifying its anchor. Style the sidebar entry independently of Settings.
-- Run `pnpm build`, then `pnpm e2e` for legacy and `pnpm e2e modern` for modern. Repeat the modern command with `GPK_DOM_STRESS=1` to insert wrappers, remove telemetry, rename generated classes and perturb the layout before mounting. The desktop steps also move the header and introduce an ambiguous action group at runtime.
-- To exercise a saved page, set `GPK_SNAPSHOT` to the local HTML path for the modern command, with its companion `_files` folder alongside it. Repeat with stress enabled. Mutations affect only the in-memory copy. Keep raw captures out of version control. A populated draft runs the focused draft checks only.
+以已确认的侧栏为例，以下查询只收集候选行，链接和 ID 在行内验证。
+
+```ts
+// 避免把标签名和直接父子关系当作对话身份
+sidebar.querySelectorAll('nav > div[data-test-id="conversation"]')
+
+// 保留侧栏和导航边界，允许中间包装层变化
+sidebar.querySelectorAll(':scope nav [data-test-id="conversation"]')
+```
+
+## 校验到什么程度
+
+| 操作 | 必须确认 | 遇到缺失或歧义时 |
+| --- | --- | --- |
+| 读取列表、展示信息 | 已识别行的归属和身份 | 允许标题暂缺。不要反扫整个侧栏来证明列表完整，也不要因无关链接否定有效行。已读取的行数不能证明列表完整。 |
+| 挂载控件、手动选择 | 目标容器或目标行唯一，控件属于该目标 | 无法确定时跳过受影响的挂载，或使用已验证的独立入口。重挂后重新解析，多次同步后每个目标仍只保留一套控件和事件处理器。 |
+| 自动选择最近 N 条 | 所需范围内的顺序、加载状态和筛选条件可信 | 无法确认时停止自动选择，保留可独立验证的手动操作。 |
+| 发送、删除等有副作用的操作 | 执行前重新确认当前会话、目标 ID、唯一目标及控件归属 | 零匹配、多匹配或身份冲突时停止。禁止取首项、扩大搜索范围或猜测目标。 |
+
+## 禁止事项
+
+- 不用生成类名、遥测属性（`jslog`、`data-ve-uid`）、本地化文案、图标、可见性或坐标判定身份。
+- 不按固定祖先层数、兄弟序号或邻近位置猜目标。确认锚点后才用相邻关系安排插件布局。插件入口使用自身样式。
+- 不把非必要的标题、按钮、样式或其他功能的前置条件绑定到基础读取。不要让局部失败拖垮无关功能。
+- 不长期缓存可能被替换的节点。监听变化时限定范围，合并重复处理，避免插件自己的注入触发循环。
+
+## 回归检查
+
+- 同时验证**该匹配的仍能匹配**和**不该匹配的不会误选**。覆盖增加包装层、兄弟重排、重命名生成类、移除遥测、额外链接、嵌套或重复目标、节点重挂和重复同步。
+- 桌面离线回归依次运行 `pnpm build`、`pnpm e2e`、`pnpm e2e modern`、`GPK_DOM_STRESS=1 pnpm e2e modern`。涉及登录态侧栏时另见[公开来源样本及验证边界](public-sample.md)。
+- 回放本地快照时，在两条新版命令中设置 `GPK_SNAPSHOT` 为 HTML 路径，保留同目录的 `_files` 资源。变体只修改内存副本，已有草稿时只跑草稿专项。原始快照不入库。离线通过不能替代[真实页面验证](live-regression.md)。

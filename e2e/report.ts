@@ -38,7 +38,7 @@ export function reporter(root: string, report: Report, diagnose: () => Promise<u
   const { time, alias, mode, checks } = report
   const prefix = join(root, mode + '-' + alias)
   const day = new Date(time).toLocaleDateString('sv-SE')
-  const daily = join(root, day + (mode === 'fixture' || mode === 'modern' ? '-fixture' : '-live'))
+  const daily = join(root, day + (mode === 'fixture' || mode === 'modern' || mode === 'public-sample' || mode === 'preview' ? '-fixture' : '-live'))
 
   async function record(result: Result): Promise<void> {
     checks.push(result)

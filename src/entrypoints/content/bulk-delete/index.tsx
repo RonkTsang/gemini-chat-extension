@@ -13,6 +13,7 @@ import {
   findChatHeader,
   findHistoryScroller,
   getChatRows,
+  hasModernChatLayout,
   isPinnedChatRow,
   loadLatestChatRows,
   reconcileChatCheckboxes,
@@ -101,9 +102,17 @@ function isCurrentOperation(controller: AbortController): boolean {
   return abortController === controller
 }
 
+function unmountEntry(): void {
+  entryRoot?.unmount()
+  entryRoot = null
+  if (entryMount) removeEntryMount(entryMount)
+  entryMount = null
+}
+
 function renderEntry(): void {
   const header = findChatHeader()
   if (!header) {
+    unmountEntry()
     return
   }
 
@@ -209,10 +218,16 @@ function handleMutations(mutations: MutationRecord[]): void {
   if (shouldIgnoreBulkDeleteMutations(mutations)) {
     return
   }
+  // Cancel pending confirmations and signal the queue before the next paint.
+  if (active && hasModernChatLayout()) {
+    exitBulkDeleteMode()
+    return
+  }
   scheduleReconcile()
 }
 
 function enterBulkDeleteMode(): void {
+  if (!findChatHeader()) return
   active = true
   selectedKeys = new Set()
   excludePinned = false
@@ -351,6 +366,7 @@ function requestDeleteSelected(trigger: HTMLButtonElement): void {
     return
   }
 
+  if (!findChatHeader()) return
   const rows = getChatRows().filter(row => selectedKeys.has(row.key))
   if (rows.length !== selectedKeys.size) {
     showDeleteError()
@@ -387,6 +403,11 @@ async function deleteSelected(targets: readonly DeleteTarget[]): Promise<void> {
     return
   }
 
+  // The layout may have changed during the confirmation dialog's exit animation.
+  if (!findChatHeader()) {
+    exitBulkDeleteMode()
+    return
+  }
   deleting = true
   updateMenu()
   const controller = new AbortController()
@@ -462,12 +483,7 @@ export function stopBulkDelete(): void {
   document.removeEventListener('keydown', handleKeyDown)
   destroyGeminiTooltipsWhere((_reference, owner) => owner === 'bulk-delete')
   exitBulkDeleteMode()
-  entryRoot?.unmount()
-  entryRoot = null
-  if (entryMount) {
-    removeEntryMount(entryMount)
-    entryMount = null
-  }
+  unmountEntry()
   if (reconcileFrame !== null) {
     window.cancelAnimationFrame(reconcileFrame)
     reconcileFrame = null

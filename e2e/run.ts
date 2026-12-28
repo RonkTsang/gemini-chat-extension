@@ -3,7 +3,7 @@ import { personalizationSteps } from './personalization.dom.ts'
 import { cleanSnapshot, desktopSteps, disruptModernDom, modernFixture, modernSteps } from './modern.dom.ts'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, access } from 'node:fs/promises'
+import { mkdir, readFile, access, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { reporter, type Report } from './report.ts'
@@ -12,14 +12,18 @@ import { outlineSteps, waitForConversation } from './outline.dom.ts'
 import { parseTarget, type Target } from './target.ts'
 import { currentAccount } from './account.dom.ts'
 import { verifyIdentity } from './identity.ts'
-import { appUrl, sidebarSteps, diagnose } from './checks.ts'
+import { appUrl, sidebarSteps, pausedBulkSteps, diagnose } from './checks.ts'
+import { publicSamplePath } from './fixtures/public-sample.ts'
+import { previewSteps, publicSampleFixture, publicSampleSteps } from './public-sample.dom.ts'
 
 const [mode = 'fixture', ...profiles] = process.argv.slice(2)
 const root = resolve('.gpk-monitor')
 const extension = resolve(process.env.GPK_EXTENSION_DIR || '.output/chrome-mv3')
-const modern = mode === 'modern'
+const preview = mode === 'preview'
+const publicSample = preview || mode === 'public-sample'
+const modern = publicSample || mode === 'modern'
 const fixture = modern || mode === 'fixture'
-const features = modern
+const features = mode === 'modern'
   ? ['settings', 'outline', 'navigation']
   : ['settings', 'bulk-delete', 'outline', 'navigation']
 const selected = features.filter(name => mode === name || mode === 'live' || fixture)
@@ -28,14 +32,15 @@ const targets = (fixture ? [mode] : profiles).map(parseTarget).filter(target => 
 const validMode = (fixture && profiles.length === 0)
   || (setup && profiles.length === 1)
   || (selected.length > 0 && !fixture && profiles.length > 0)
-if (!validMode
+if ((publicSample && process.env.GPK_SNAPSHOT) || !validMode
   || targets.length !== (fixture ? 1 : profiles.length)
   || targets.length !== new Set(targets.map(target => target.alias)).size) {
-  console.error('Usage: pnpm e2e [fixture | modern | setup <alias> | bind <alias> | (live|settings|bulk-delete|outline|navigation) <profile[:slot]> ...]')
+  console.error('Usage: pnpm e2e [fixture | modern | public-sample | preview | setup <alias> | bind <alias> | (live|settings|bulk-delete|outline|navigation) <profile[:slot]> ...]')
   process.exit(2)
 }
 
 async function run({ alias, profile: directory, path }: Target) {
+  if (publicSample) path = publicSamplePath
   let context: BrowserContext | undefined
   let page: Page | undefined
   let step = 'build'
@@ -96,13 +101,22 @@ async function run({ alias, profile: directory, path }: Target) {
     if (fixture) {
       let body = modern ? await modernFixture() : await readFile(new URL('./sidebar.html', import.meta.url), 'utf8')
       await context.setOffline(true)
-      if (modern && (process.env.GPK_SNAPSHOT || process.env.GPK_DOM_STRESS)) {
+      if (modern && (publicSample || process.env.GPK_SNAPSHOT || process.env.GPK_DOM_STRESS)) {
         const parser = await context.newPage()
+        if (publicSample) body = await publicSampleFixture(parser, body)
         if (process.env.GPK_SNAPSHOT) body = await cleanSnapshot(parser, body)
         if (process.env.GPK_DOM_STRESS) body = await disruptModernDom(parser, body)
         await parser.close()
       }
-      await context.route(/^https?:/, route => route.request().url() === appUrl
+      if (preview) {
+        const css = await readFile(new URL('./fixtures/public-preview.css', import.meta.url), 'utf8')
+        const script = await readFile(new URL('./fixtures/public-preview.js', import.meta.url), 'utf8')
+        body = body.replace('<head>', '<head><meta charset="utf-8"><title>公开来源 · 离线预览</title>')
+          .replace('</head>', () => `<style>${css}</style></head>`)
+          .replace('</body>', () => `<script>${script}</script></body>`)
+        await writeFile(resolve(root, 'public-preview.html'), body)
+      }
+      await context.route(/^https?:/, route => route.request().url() === new URL(path, appUrl).href
         ? route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'x-gpk-fixture': 'sidebar' }, body }) : route.abort())
     }
     step = 'navigation'
@@ -140,8 +154,15 @@ async function run({ alias, profile: directory, path }: Target) {
       if (report.identity !== 'verified') throw Error()
     }
     const sidebar = sidebarSteps(page, fixture)
+    if (publicSample) await suite('history', publicSampleSteps(page))
+    if (preview) {
+      await suite('preview', previewSteps(page))
+      return
+    }
     if (requested.includes('settings')) await suite('settings', sidebar.settings)
-    if (requested.includes('bulk-delete')) {
+    if (modern) {
+      await suite('bulk-delete', pausedBulkSteps(page))
+    } else if (requested.includes('bulk-delete')) {
       if (report.checks.some(check => check.status === 'failed')) {
         step = 'navigation.reset'
         await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 })

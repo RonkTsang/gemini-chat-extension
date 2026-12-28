@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import tippy from 'tippy.js'
+import { publicSampleHistory } from '../../../../e2e/fixtures/public-sample'
 import {
   cleanupChatCheckboxes,
   ensureBulkMenu,
@@ -309,6 +310,63 @@ describe('bulk delete DOM helpers', () => {
     toggleBulkDeleteMode()
     expect(document.querySelector('[data-gpk-bulk-delete-menu]')).toBeNull()
     expect(document.querySelector('.gpk-bulk-delete-checkbox')).toBeNull()
+  })
+
+  function appendModernSidebar(): void {
+    document.body.insertAdjacentHTML('beforeend', `<aside data-test-id="side-nav">${publicSampleHistory()}</aside>`)
+  }
+
+  it.each([false, true])('blocks the shortcut and entry on modern layouts (legacy remnants: %s)', mixed => {
+    if (mixed) renderSidenav()
+    appendModernSidebar()
+    startBulkDelete()
+    toggleBulkDeleteMode()
+    expect(findChatHeader()).toBeNull()
+    expect(getChatRows()).toHaveLength(0)
+    expect(document.querySelector('[data-gpk-bulk-delete-entry-root]')).toBeNull()
+    expect(document.querySelector('[data-gpk-bulk-delete-sticky-action-bar]')).toBeNull()
+    expect(document.querySelector('.gpk-bulk-delete-checkbox')).toBeNull()
+    expect(deleteConversationsMock).not.toHaveBeenCalled()
+  })
+
+  it('clears legacy selection on a layout change and recovers without restoring it', async () => {
+    renderSidenav()
+    startBulkDelete()
+    toggleBulkDeleteMode()
+    document.querySelector<HTMLInputElement>('.gpk-bulk-delete-checkbox')!.click()
+    appendModernSidebar()
+    await vi.waitFor(() => expect(document.querySelector('[data-gpk-bulk-delete-entry-root]')).toBeNull())
+    expect(document.querySelector('[data-gpk-bulk-delete-menu]')).toBeNull()
+    expect(document.querySelector('.gpk-bulk-delete-checkbox')).toBeNull()
+    document.querySelector('aside')!.remove()
+    await vi.waitFor(() => expect(document.querySelector('[data-gpk-bulk-delete-entry-root]')).not.toBeNull())
+    expect(document.querySelector('.gpk-bulk-delete-checkbox')).toBeNull()
+    toggleBulkDeleteMode()
+    expect(document.querySelectorAll('.gpk-bulk-delete-checkbox')).toHaveLength(3)
+    expect(document.querySelector('input:checked')).toBeNull()
+  })
+
+  it('does not start a queue when the page changes during confirmation', async () => {
+    renderSidenav(1)
+    openDeleteConfirmation()
+    appendModernSidebar()
+    await act(async () => { getConfirmationButton('Delete (1)').click() })
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull())
+    expect(deleteConversationsMock).not.toHaveBeenCalled()
+  })
+
+  it('aborts an active legacy queue when the modern layout appears', async () => {
+    renderSidenav(2)
+    startBulkDelete()
+    deleteConversationsMock.mockImplementationOnce((_targets, signal: AbortSignal) =>
+      new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'cancelled', succeeded: 0 }))))
+    openDeleteConfirmation(2)
+    await act(async () => { getConfirmationButton('Delete (2)').click() })
+    await vi.waitFor(() => expect(deleteConversationsMock).toHaveBeenCalledOnce())
+    const signal = deleteConversationsMock.mock.calls[0][1]
+    await act(async () => { appendModernSidebar() })
+    await vi.waitFor(() => expect(signal.aborted).toBe(true))
+    expect(document.querySelector('[data-gpk-bulk-delete-progress-overlay]')).toBeNull()
   })
 
   it('inserts and updates the bulk menu after the chats header', () => {

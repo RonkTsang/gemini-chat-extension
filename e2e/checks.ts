@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import type { Step } from './report.ts'
 import { errors, type Page } from 'playwright-core'
 
@@ -21,6 +22,26 @@ async function checkFixtureSelection(page: Page): Promise<void> {
   await first.and(page.locator(':checked')).waitFor()
   await first.uncheck()
   await submit.and(page.locator(':disabled')).waitFor()
+}
+
+async function toggleBulkShortcut(page: Page): Promise<void> {
+  const mac = await page.evaluate(() => navigator.platform.startsWith('Mac'))
+  await page.keyboard.press(mac ? 'Control+Shift+KeyD' : 'Alt+Shift+KeyD')
+}
+
+export function pausedBulkSteps(page: Page): Step[] {
+  const controls = page.locator([
+    '[data-gpk-tour="bulk-delete"]', '[data-gpk-bulk-delete-entry-root]',
+    '[data-gpk-bulk-delete-menu]', '[data-gpk-testid="conversation-checkbox"]',
+    '[data-gpk-bulk-delete-sticky-action-bar]', '[data-gpk-bulk-delete-progress-overlay]',
+  ].join(','))
+  return [['bulk.paused', async () => {
+    await page.locator('[data-test-id="gemini-power-kit-button"]').waitFor()
+    assert.equal(await controls.count(), 0)
+    await toggleBulkShortcut(page)
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    assert.equal(await controls.count(), 0)
+  }]]
 }
 
 export function sidebarSteps(page: Page, fixture: boolean): Record<'settings' | 'bulk-delete', Step[]> {
@@ -58,13 +79,19 @@ export function sidebarSteps(page: Page, fixture: boolean): Record<'settings' | 
     await bulk.and(page.locator('[aria-pressed="false"]')).waitFor()
     await checkbox.first().waitFor({ state: 'detached' })
   }])
+  if (fixture) selection.push(['bulk.shortcut', async () => {
+    await toggleBulkShortcut(page)
+    await checkbox.first().waitFor()
+    await toggleBulkShortcut(page)
+    await checkbox.first().waitFor({ state: 'detached' })
+  }])
   return { settings, 'bulk-delete': selection }
 }
 
 export async function diagnose(page: Page) {
   // Only collect structural signals. Never serialize text, attributes, URLs or errors.
   return page.evaluate(() => {
-    const sidebar = document.querySelector('bard-sidenav')
+    const sidebar = document.querySelector('bard-sidenav') ?? document.querySelector('aside[data-test-id=side-nav]')
     const count = (selector: string) => document.querySelectorAll(selector).length
     const links = Array.from(sidebar?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
       .filter(link => link.origin === location.origin)
