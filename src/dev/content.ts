@@ -7,7 +7,7 @@ export function mountDevIndicator(): void {
   const host = document.createElement('div')
   host.id = 'gpk-dev-indicator'
   host.dataset.buildId = stamp.slice('gpk-build-'.length)
-  host.style.cssText = 'position:fixed;left:8px;bottom:4px;z-index:2147483646'
+  host.style.cssText = 'position:fixed;right:8px;bottom:4px;z-index:2147483646'
   const root = host.attachShadow({ mode: 'open' })
   root.innerHTML = `<style>
     :host {color-scheme:dark}
