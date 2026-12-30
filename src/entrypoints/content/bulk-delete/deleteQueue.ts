@@ -1,4 +1,6 @@
 import { geminiApi } from '@/services/gemini-api'
+import { extractGeminiAccountRoutePrefix } from '@/utils/geminiAccountRoute'
+import { parseConversationHref } from './conversation-route'
 import {
   describeActionTrigger,
   describeConversationRow,
@@ -152,6 +154,7 @@ async function deleteConversationThroughDom(
   signal?: AbortSignal,
   debug?: DeleteTrace,
 ): Promise<void> {
+  requireTargetAccount(target)
   const row = findConversationRowByKey(target.key)
   if (import.meta.env.DEV) {
     const originalRow = getOriginalRow(target)
@@ -195,6 +198,7 @@ async function deleteConversationThroughDom(
     throw new Error('delete menu item not found')
   }
 
+  requireTargetAccount(target)
   deleteButton.click()
   await wait(200, signal)
 
@@ -215,6 +219,7 @@ async function deleteConversationThroughDom(
   }
 
   signal?.throwIfAborted()
+  requireTargetAccount(target)
   const sidebarBefore = import.meta.env.DEV ? getSidebarConversationPaths() : null
   try {
     confirmButton.click()
@@ -237,6 +242,15 @@ export interface DeleteTarget {
   readonly key: string
   readonly chatId: string
   readonly title: string
+}
+
+function requireTargetAccount(target: DeleteTarget): string {
+  const route = parseConversationHref(target.key)
+  if (!route || route.key !== target.key || route.chatId !== target.chatId
+    || route.accountPrefix !== extractGeminiAccountRoutePrefix(window.location.pathname)) {
+    throw new Error('Bulk Delete target does not match the active Gemini account route')
+  }
+  return route.accountPrefix
 }
 
 export type DeleteQueueResult = {
@@ -274,7 +288,11 @@ export async function deleteConversations(
       if (import.meta.env.DEV) {
         debug?.('RPC delete requested')
       }
-      const result = await geminiApi.conversations.deleteChat({ chat_id: target.chatId }, { signal })
+      const expectedAccountPrefix = requireTargetAccount(target)
+      const result = await geminiApi.conversations.deleteChat({
+        chat_id: target.chatId,
+        expectedAccountPrefix,
+      }, { signal })
       signal?.throwIfAborted()
 
       if (result.ok) {

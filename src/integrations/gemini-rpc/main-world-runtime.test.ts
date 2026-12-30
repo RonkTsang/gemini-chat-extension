@@ -116,6 +116,7 @@ describe('buildBatchExecuteRequest', () => {
     const operation = geminiOperations['conversation.delete']
     const request = buildBatchExecuteRequest(operation, {
       conversationId: 'c_a5cc61b9933a2743',
+      expectedAccountPrefix: '/u/2',
     }, runtimeParameters)
     const form = new URLSearchParams(request.body)
     const fReq = JSON.parse(form.get('f.req') ?? '') as [[[string, string]]]
@@ -123,6 +124,15 @@ describe('buildBatchExecuteRequest', () => {
     expect(new URL(request.url).searchParams.get('source-path')).toBe('/u/2/app/active-route-id')
     expect(new URL(request.url).searchParams.get('rpcids')).toBe('GzXR5e')
     expect(JSON.parse(fReq[0][0][1])).toEqual(['c_a5cc61b9933a2743'])
+  })
+
+  it('refuses to build a delete request if the current account differs from the selected account', () => {
+    window.history.replaceState({}, '', '/u/2/app')
+    const operation = geminiOperations['conversation.delete']
+    const input = { conversationId: 'c_a5cc61b9933a2743', expectedAccountPrefix: '/u/1' }
+    expect(operation.parseInput(input)).toEqual({ success: true, data: input })
+    expect(() => buildBatchExecuteRequest(operation, input, runtimeParameters))
+      .toThrow('Delete operation account route changed')
   })
 })
 

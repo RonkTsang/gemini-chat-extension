@@ -1,3 +1,4 @@
+import { extractGeminiAccountRoutePrefix } from '@/utils/geminiAccountRoute'
 import { defineGeminiOperation, type GeminiOperation } from './types'
 
 /**
@@ -5,11 +6,11 @@ import { defineGeminiOperation, type GeminiOperation } from './types'
  * observable state before retrying a write whose outcome is unknown.
  */
 export const geminiOperations = {
-  'conversation.delete': defineGeminiOperation<{ conversationId: string }, DeleteConversationResponse>({
+  'conversation.delete': defineGeminiOperation<DeleteConversationInput, DeleteConversationResponse>({
     rpcId: 'GzXR5e',
     risk: 'destructive',
-    parseInput: parseConversationIdInput,
-    sourcePath: () => getCurrentSourcePath(),
+    parseInput: parseDeleteConversationInput,
+    sourcePath: ({ expectedAccountPrefix }) => getCurrentSourcePath(expectedAccountPrefix),
     buildArgs: ({ conversationId }) => [conversationId],
     parseResponse: parseDeleteConversationResponse,
   }),
@@ -22,6 +23,23 @@ export const geminiOperations = {
     parseResponse: parseRenameConversationResponse,
   }),
 } as const
+
+interface DeleteConversationInput {
+  conversationId: string
+  expectedAccountPrefix?: string
+}
+
+function parseDeleteConversationInput(input: unknown) {
+  const parsed = parseConversationIdInput(input)
+  if (!parsed.success) return parsed
+
+  const expectedAccountPrefix = (input as Record<string, unknown>).expectedAccountPrefix
+  if (expectedAccountPrefix === undefined) return parsed
+  if (typeof expectedAccountPrefix !== 'string' || !/^(?:\/u\/\d+)?$/.test(expectedAccountPrefix)) {
+    return { success: false } as const
+  }
+  return { success: true, data: { ...parsed.data, expectedAccountPrefix } } as const
+}
 
 interface RenameConversationInput {
   conversationId: string
@@ -65,8 +83,11 @@ export interface DeleteConversationResponse {
   accepted: true
 }
 
-function getCurrentSourcePath(): string {
-  const accountPrefix = window.location.pathname.match(/^\/u\/\d+(?=\/|$)/)?.[0] ?? ''
+function getCurrentSourcePath(expectedAccountPrefix?: string): string {
+  const accountPrefix = extractGeminiAccountRoutePrefix(window.location.pathname)
+  if (expectedAccountPrefix !== undefined && accountPrefix !== expectedAccountPrefix) {
+    throw new Error('Delete operation account route changed')
+  }
   const sourcePath = window.location.pathname.slice(accountPrefix.length)
 
   return sourcePath || '/app'

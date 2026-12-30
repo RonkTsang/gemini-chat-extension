@@ -15,14 +15,18 @@ import { verifyIdentity } from './identity.ts'
 import { appUrl, sidebarSteps, pausedBulkSteps, diagnose } from './checks.ts'
 import { publicSamplePath } from './fixtures/public-sample.ts'
 import { previewSteps, publicSampleFixture, publicSampleSteps } from './public-sample.dom.ts'
+import { runChainDelete } from './chain-delete.dom.ts'
 
-const [mode = 'fixture', ...profiles] = process.argv.slice(2)
+const [mode = 'fixture', ...args] = process.argv.slice(2)
+const resumeChainDelete = mode === 'chain-delete' && args[0] === '--resume'
+const profiles = resumeChainDelete ? args.slice(1) : args
 const root = resolve('.gpk-monitor')
 const extension = resolve(process.env.GPK_EXTENSION_DIR || '.output/chrome-mv3')
 const preview = mode === 'preview'
 const publicSample = preview || mode === 'public-sample'
 const modern = publicSample || mode === 'modern'
 const fixture = modern || mode === 'fixture'
+const chainDelete = mode === 'chain-delete'
 const features = mode === 'modern'
   ? ['settings', 'outline', 'navigation']
   : ['settings', 'bulk-delete', 'outline', 'navigation']
@@ -31,11 +35,12 @@ const setup = mode === 'setup' || mode === 'bind'
 const targets = (fixture ? [mode] : profiles).map(parseTarget).filter(target => target !== null)
 const validMode = (fixture && profiles.length === 0)
   || (setup && profiles.length === 1)
+  || (chainDelete && profiles.length === 1)
   || (selected.length > 0 && !fixture && profiles.length > 0)
 if ((publicSample && process.env.GPK_SNAPSHOT) || !validMode
   || targets.length !== (fixture ? 1 : profiles.length)
   || targets.length !== new Set(targets.map(target => target.alias)).size) {
-  console.error('Usage: pnpm e2e [fixture | modern | public-sample | preview | setup <alias> | bind <alias> | (live|settings|bulk-delete|outline|navigation) <profile[:slot]> ...]')
+  console.error('Usage: pnpm e2e [fixture | modern | public-sample | preview | setup <alias> | bind <alias> | chain-delete [--resume] <profile[:slot]> | (live|settings|bulk-delete|outline|navigation) <profile[:slot]> ...]')
   process.exit(2)
 }
 
@@ -48,7 +53,7 @@ async function run({ alias, profile: directory, path }: Target) {
   const report: Report = { mode, alias, time: new Date(started).toISOString(), checks: [] }
   const evidence = async () => page && !page.isClosed() ? diagnose(page).catch(() => null) : null
   const { suite, finish } = reporter(root, report, evidence)
-  const requested = setup ? ['settings', 'bulk-delete'] : selected
+  const requested = setup ? ['settings', 'bulk-delete'] : chainDelete ? ['chain-delete'] : selected
   const outline = (page: Page) => modern ? modernSteps(page) : outlineSteps(page, fixture)
   const outlineFile = resolve(root, alias + '.outline')
   const profile = resolve(root, 'profiles', directory)
@@ -152,6 +157,15 @@ async function run({ alias, profile: directory, path }: Target) {
       const current = await currentAccount(active)
       report.identity = await verifyIdentity(resolve(root, 'profiles'), alias, current, false)
       if (report.identity !== 'verified') throw Error()
+    }
+    if (chainDelete) {
+      await runChainDelete({
+        page, home, alias, outlineFile, recheck, suite,
+        pendingFile: resolve(root, 'profiles', alias + '.chain-delete.pending.json'),
+        disabled: enableBulkDelete === false,
+        resume: resumeChainDelete,
+      })
+      return
     }
     const sidebar = sidebarSteps(page, fixture)
     if (publicSample) await suite('history', publicSampleSteps(page))

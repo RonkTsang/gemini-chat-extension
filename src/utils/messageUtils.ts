@@ -141,16 +141,18 @@ export function isModelRespondingByAvatar(modelMessageOrElement: ModelMessage | 
 
   // Find avatar_spinner_animation element
   const spinnerAnimation = bardAvatar.querySelector('.avatar_spinner_animation');
-  if (!spinnerAnimation) {
+  if (!spinnerAnimation?.getClientRects().length) {
     return false;
   }
 
   // Check if the spinner is visible (not hidden)
   const style = (spinnerAnimation as HTMLElement).style;
   const computedStyle = window.getComputedStyle(spinnerAnimation);
+  const rendered = spinnerAnimation.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
   
   // Check visibility, display, and opacity
   const isHidden = 
+    !rendered ||
     style.visibility === 'hidden' ||
     computedStyle.visibility === 'hidden' ||
     style.display === 'none' ||

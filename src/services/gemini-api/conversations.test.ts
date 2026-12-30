@@ -21,14 +21,14 @@ describe('deleteChat', () => {
     )
   })
 
-  it('does not duplicate an existing conversation resource prefix', async () => {
+  it('preserves the account guard and an existing conversation resource prefix', async () => {
     execute.mockResolvedValue({ ok: true, data: { accepted: true } })
 
-    await deleteChat({ chat_id: 'c_c09e5b4c22792c37' })
+    await deleteChat({ chat_id: 'c_c09e5b4c22792c37', expectedAccountPrefix: '/u/1' })
 
     expect(execute).toHaveBeenLastCalledWith(
       'conversation.delete',
-      { conversationId: 'c_c09e5b4c22792c37' },
+      { conversationId: 'c_c09e5b4c22792c37', expectedAccountPrefix: '/u/1' },
       undefined,
     )
   })

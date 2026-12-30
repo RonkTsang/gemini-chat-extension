@@ -6,7 +6,7 @@
 import { chainPromptExecutor } from './chainPromptExecutor'
 import { useChainPromptStore } from '@/stores/chainPromptStore'
 import { eventBus } from '@/utils/eventbus'
-import type { ChainPrompt } from '@/domain/chain-prompt/types'
+import type { ChainPrompt, RunResult } from '@/domain/chain-prompt/types'
 import { ChatChangeEvent } from '@/common/event'
 
 export interface ExecutionCoordinatorOptions {
@@ -16,7 +16,7 @@ export interface ExecutionCoordinatorOptions {
 
 class ExecutionCoordinator {
   private unsubscribeChatChange: (() => void) | null = null
-  private currentRunId: string | null = null
+  private abortController: AbortController | null = null
   private isExecuting = false
 
   /**
@@ -26,14 +26,14 @@ class ExecutionCoordinator {
     prompt: ChainPrompt,
     variables: Record<string, string>,
     options: ExecutionCoordinatorOptions = {}
-  ): Promise<void> {
+  ): Promise<RunResult> {
     const {
       enableUrlMonitoring = true,
       onExecutionAborted
     } = options
 
-    // Generate execution ID
-    this.currentRunId = `${prompt.id}-${Date.now()}`
+    const controller = useChainPromptStore.getState().running.abortController ?? new AbortController()
+    this.abortController = controller
     this.isExecuting = true
 
     // Setup chat switch monitoring
@@ -43,9 +43,10 @@ class ExecutionCoordinator {
 
     try {
       // Execute Chain Prompt
-      await chainPromptExecutor.run(
+      return await chainPromptExecutor.run(
         { prompt, variables },
         {
+          abortSignal: controller.signal,
           onStepStart: (stepIndex, stepName, promptText) => {
             const { updateStepStatus } = useChainPromptStore.getState()
             updateStepStatus(stepIndex, 'running')
@@ -62,7 +63,7 @@ class ExecutionCoordinator {
       )
     } finally {
       // Cleanup resources
-      this.cleanup()
+      if (this.abortController === controller) this.cleanup()
     }
   }
 
@@ -70,9 +71,7 @@ class ExecutionCoordinator {
    * Abort execution
    */
   abortExecution(): void {
-    if (this.currentRunId) {
-      chainPromptExecutor.abort(this.currentRunId)
-    }
+    this.abortController?.abort()
     this.cleanup()
   }
 
@@ -118,7 +117,7 @@ class ExecutionCoordinator {
       this.unsubscribeChatChange = null
     }
     
-    this.currentRunId = null
+    this.abortController = null
     this.isExecuting = false
   }
 }

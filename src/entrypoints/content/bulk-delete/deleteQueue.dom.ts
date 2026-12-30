@@ -1,7 +1,15 @@
+import { parseConversationHref } from './conversation-route'
+
 const NATIVE_CONVERSATION_ROW_SELECTOR = 'gem-nav-list-item[data-test-id="conversation"]'
 export const CONVERSATION_ROW_SELECTOR = `${NATIVE_CONVERSATION_ROW_SELECTOR}[data-gpk-conversation-key]`
 
-export const CONVERSATION_LINK_SELECTOR = ':scope > a[href^="/app/"]'
+function getConversationPaths(row: Element): string[] {
+  return Array.from(row.querySelectorAll<HTMLAnchorElement>(':scope > a[href]'))
+    .flatMap(link => {
+      const route = parseConversationHref(link.getAttribute('href'))
+      return route ? [route.key] : []
+    })
+}
 
 export const ACTION_MENU_TRIGGER_SELECTOR =
   'gem-icon-button[data-test-id="actions-menu-button"][aria-haspopup="menu"]'
@@ -19,13 +27,8 @@ export function findConversationRowByKey(
       return false
     }
 
-    const links = row.querySelectorAll<HTMLAnchorElement>(CONVERSATION_LINK_SELECTOR)
-    if (links.length !== 1) {
-      return false
-    }
-
-    return new URL(links[0].getAttribute('href') ?? '', window.location.origin)
-      .pathname === conversationKey
+    const paths = getConversationPaths(row)
+    return paths.length === 1 && paths[0] === conversationKey
   })
 
   return matches.length === 1 ? matches[0] : null
@@ -55,7 +58,7 @@ export function describeConversationRow(row: HTMLElement | null) {
   return row ? {
     key: row.dataset.gpkConversationKey ?? null,
     nativeId: row.getAttribute('data-conversation-id'),
-    linkPaths: Array.from(row.querySelectorAll<HTMLAnchorElement>(CONVERSATION_LINK_SELECTOR), link => link.pathname),
+    linkPaths: getConversationPaths(row),
     connected: row.isConnected,
     hasOffsetParent: row.offsetParent !== null,
   } : null
@@ -90,8 +93,8 @@ export function getSidebarConversationPaths(): Set<string> | null {
     return null
   }
 
-  const links = list.querySelectorAll<HTMLAnchorElement>(`${NATIVE_CONVERSATION_ROW_SELECTOR} > a[href^="/app/"]`)
-  return new Set(Array.from(links, link => link.pathname))
+  const rows = list.querySelectorAll(NATIVE_CONVERSATION_ROW_SELECTOR)
+  return new Set(Array.from(rows).flatMap(getConversationPaths))
 }
 
 function describeElement(element: Element | null) {

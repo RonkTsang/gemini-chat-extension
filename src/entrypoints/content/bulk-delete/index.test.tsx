@@ -684,6 +684,30 @@ describe('bulk delete DOM helpers', () => {
     ))
   })
 
+  it('only selects the active account rows and preserves their full route in the queue', async () => {
+    window.history.replaceState({}, '', '/u/1/app')
+    try {
+      renderSidenav(3)
+      const [first, second] = document.querySelectorAll('gem-nav-list-item a')
+      first.setAttribute('href', '/u/1/app/00000001')
+      second.setAttribute('href', '/u/2/app/00000002')
+      openDeleteConfirmation()
+
+      const checkboxes = document.querySelectorAll('.gpk-bulk-delete-checkbox')
+      expect(checkboxes).toHaveLength(1)
+      expect(checkboxes[0].getAttribute('data-gpk-conversation-key')).toBe('/u/1/app/00000001')
+
+      await act(async () => { getConfirmationButton('Delete (1)').click() })
+      await vi.waitFor(() => expect(deleteConversationsMock).toHaveBeenCalledExactlyOnceWith(
+        [{ key: '/u/1/app/00000001', chatId: '00000001', title: 'Chat 1' }],
+        expect.any(AbortSignal),
+        expect.any(Object),
+      ))
+    } finally {
+      window.history.replaceState({}, '', '/app')
+    }
+  })
+
   it('shows the confirmed count when a deletion result is unknown', async () => {
     renderSidenav(2)
     deleteConversationsMock.mockResolvedValue({ status: 'unconfirmed', succeeded: 1 })

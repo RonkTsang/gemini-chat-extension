@@ -6,15 +6,12 @@
 import type { ChainPrompt, RunResult, RunResultStep } from '@/domain/chain-prompt/types'
 import { templateEngine, type TemplateContext } from './templateEngine'
 import { useChainPromptStore } from '@/stores/chainPromptStore'
-import { 
-  insertTextToEditor, 
-  sendMessage,
-  createModelStatusListener,
-  stopModelResponse,
-  getSendButton,
-  isReadyToSend
-} from '@/utils/editorUtils'
+import { getModelStatus, insertTextToEditor, sendMessage, stopModelResponse } from '@/utils/editorUtils'
 import { getLastModelMessage, isModelRespondingByAvatar, type ModelMessage } from '@/utils/messageUtils'
+
+const RESPONSE_POLL_INTERVAL_MS = 100
+const RESPONSE_SETTLE_MS = 300
+const RESPONSE_TIMEOUT_MS = 5 * 60 * 1000
 
 export interface ExecutionOptions {
   chatWindow?: Element
@@ -25,8 +22,6 @@ export interface ExecutionOptions {
 }
 
 class ChainPromptExecutor {
-  private activeExecutions = new Map<string, AbortController>()
-
   // Configuration for retrying message sending
   private retryCount = 10;
   private retryDelay = 300;
@@ -44,12 +39,8 @@ class ChainPromptExecutor {
     const { prompt, variables } = params
     const { chatWindow, abortSignal, onStepStart, onStepComplete, onStepError } = options
     
-    const runId = `${prompt.id}-${Date.now()}`
-    // Use externally provided abortSignal or create a new one
-    const internalController = new AbortController()
-    const effectiveSignal = abortSignal || internalController.signal
-    this.activeExecutions.set(runId, internalController)
-    
+    const effectiveSignal = abortSignal ?? new AbortController().signal
+
     const result: RunResult = {
       status: 'running',
       steps: [],
@@ -61,74 +52,70 @@ class ChainPromptExecutor {
       stepOutputs: new Map()
     }
     
-    try {
-      // Execute each step in order
-      for (let i = 0; i < prompt.steps.length; i++) {
-        // Check if aborted
-        if (effectiveSignal.aborted) {
-          result.status = 'aborted'
-          result.finishedAt = new Date().toISOString()
-          return result
-        }
-        
-        const step = prompt.steps[i]
-        const stepName = step.name || `Step ${i + 1}`
-        const stepResult: RunResultStep = {
-          stepIndex: i,
-          stepId: step.id,
-          inputPrompt: ''
-        }
-        
+    // Execute each step in order
+    for (let i = 0; i < prompt.steps.length; i++) {
+      // Check if aborted
+      if (effectiveSignal.aborted) {
+        result.status = 'aborted'
+        result.finishedAt = new Date().toISOString()
+        return result
+      }
+
+      const step = prompt.steps[i]
+      const stepName = step.name || `Step ${i + 1}`
+      const stepResult: RunResultStep = {
+        stepIndex: i,
+        stepId: step.id,
+        inputPrompt: ''
+      }
+
+      try {
+        // Render template
+        const { prompt: renderedPrompt } = templateEngine.renderWithValidation(step.prompt, context, i)
+        stepResult.inputPrompt = renderedPrompt
+        // Sync rendered prompt to UI (to replace {{variable}} display)
         try {
-          // Render template
-          const { prompt: renderedPrompt } = templateEngine.renderWithValidation(step.prompt, context, i)
-          stepResult.inputPrompt = renderedPrompt
-          // Sync rendered prompt to UI (to replace {{variable}} display)
-          try {
-            useChainPromptStore.getState().updateStepPrompt?.(i, renderedPrompt)
-          } catch {}
-          
-          onStepStart?.(i, stepName, renderedPrompt)
-          
-          // Execute step: Insert → Send → Wait
-          const output = await this.executeStep(renderedPrompt, chatWindow, effectiveSignal)
-          
-          stepResult.outputText = output
-          context.stepOutputs.set(i, output)
-          
-          onStepComplete?.(i, output)
-        } catch (error) {
-          // Check if it is an abort error
-          if (error instanceof Error && (error.name === 'AbortError' || effectiveSignal.aborted)) {
-            const abortMessage = 'Execution aborted by user'
-            stepResult.error = abortMessage
-            result.status = 'aborted'
-            onStepError?.(i, abortMessage)
-            result.steps.push(stepResult)
-            result.finishedAt = new Date().toISOString()
-            return result
-          }
-          
-          const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-          stepResult.error = errorMessage
-          result.status = 'failed'
-          
-          onStepError?.(i, errorMessage)
-          
+          useChainPromptStore.getState().updateStepPrompt?.(i, renderedPrompt)
+        } catch {}
+
+        onStepStart?.(i, stepName, renderedPrompt)
+
+        // Execute step: Insert → Send → Wait
+        const output = await this.executeStep(renderedPrompt, chatWindow, effectiveSignal)
+
+        stepResult.outputText = output
+        context.stepOutputs.set(i, output)
+
+        onStepComplete?.(i, output)
+      } catch (error) {
+        // Check if it is an abort error
+        if (error instanceof Error && (error.name === 'AbortError' || effectiveSignal.aborted)) {
+          const abortMessage = 'Execution aborted by user'
+          stepResult.error = abortMessage
+          result.status = 'aborted'
+          onStepError?.(i, abortMessage)
           result.steps.push(stepResult)
           result.finishedAt = new Date().toISOString()
           return result
         }
-        
+
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+        stepResult.error = errorMessage
+        result.status = 'failed'
+
+        onStepError?.(i, errorMessage)
+
         result.steps.push(stepResult)
+        result.finishedAt = new Date().toISOString()
+        return result
       }
-      
-      result.status = 'succeeded'
-      result.finishedAt = new Date().toISOString()
-      return result
-    } finally {
-      this.activeExecutions.delete(runId)
+
+      result.steps.push(stepResult)
     }
+
+    result.status = 'succeeded'
+    result.finishedAt = new Date().toISOString()
+    return result
   }
 
   /**
@@ -144,66 +131,27 @@ class ChainPromptExecutor {
     if (!inserted) {
       throw new Error('Failed to insert prompt into editor')
     }
-    console.log('executeStep:try to send message', prompt)
-    let retryCount = this.retryCount;
-    const retryDelay = this.retryDelay;
-
-    const checkIsSendSuccess = async () => {
-      console.log('executeStep: try again to check if already send')
-      const sendButton = getSendButton(chatWindow)
-      if (!sendButton) {
-        return false
-      }
-      const isReady = isReadyToSend(sendButton) 
-      // if is ready to send, it means the message did not send successfully
-      console.log('executeStep: is send successfully', !isReady)
-      return !isReady;
-    }
-
-    const tryToSendMessage = async () => {
-      await this.sleep(retryDelay)
-      const sent = sendMessage(chatWindow)
-      console.log('executeStep: send message result', sent)
-      let success = sent.success;
-      if (success) {
-        await this.sleep(500);
-        if (!(await checkIsSendSuccess())) {
-          success = false;
-          sent.reason = 'unknown: send_message_failed' as any;
-        }
-      }
-      if (!success) {
-        console.warn(`executeStep: Failed to send message, reason: ${sent.reason}, retrying ${retryCount} times...`)
-        if (retryCount > 0) {
-          retryCount--;
-          return tryToSendMessage()
-        }
-      }
-      return sent;
-    }
-
     const lastModelMessage = getLastModelMessage(chatWindow)
     if (lastModelMessage) {
-      const finishSuccessfully = await this.waitForLastModelMsgFinish(lastModelMessage, this.waitForLastMsgFinishOptions)
-      if (!finishSuccessfully) {
-        console.log('executeStep: waitForLastModelMsgFinish failed');
+      await this.waitForLastModelMsgFinish(lastModelMessage, this.waitForLastMsgFinishOptions)
+    }
+
+    let retriesLeft = this.retryCount
+    while (true) {
+      await this.sleep(this.retryDelay)
+      signal.throwIfAborted()
+      const previousResponseIndex = getLastModelMessage(chatWindow)?.index ?? -1
+      const sent = sendMessage(chatWindow)
+      if (sent.success) {
+        // A successful click may already have produced a reply or replaced the composer.
+        // Await a new turn instead of inferring submission from the old button.
+        return this.waitForModelCompletion(previousResponseIndex, chatWindow, signal)
       }
+      if (sent.reason === 'failed_to_send_message' || retriesLeft === 0) {
+        throw new Error(`Failed to send message, reason: ${sent.reason}`)
+      }
+      retriesLeft--
     }
-    
-    // 2. Send message
-    const sent = await tryToSendMessage();
-    if (!sent.success) {
-      throw new Error(`Failed to send message, reason: ${sent.reason}`)
-    }
-
-    console.log('executeStep: send message success')
-    
-    // 3. Wait for model to complete response
-    const output = await this.waitForModelCompletion(chatWindow, signal)
-
-    console.log('executeStep: wait for model completion success')
-    
-    return output
   }
 
   /**
@@ -242,91 +190,90 @@ class ChainPromptExecutor {
   }
 
   /**
-   * Wait for model to complete response
+   * Wait for a new, settled response using the current composer and response on every sample.
    */
-  private async waitForModelCompletion(
-    chatWindow: Element | undefined, 
+  private waitForModelCompletion(
+    previousResponseIndex: number,
+    chatWindow: Element | undefined,
     signal: AbortSignal
   ): Promise<string> {
     return new Promise((resolve, reject) => {
-      let cleanup: (() => void) | null = null
-      let isResponding = false
-      
-      // Handle abort
-      const handleAbort = () => {
-        cleanup?.()
+      const trace = document.documentElement.hasAttribute('data-gpk-e2e-chain-trace')
+      let candidate: { element: Element; content: string; since: number } | undefined
+      let tracedState: string | undefined
+      const recordState = (state: string) => {
+        if (!trace || state === tracedState) return
+        tracedState = state
+        document.dispatchEvent(new CustomEvent('gpk:e2e:reply-wait-state', { detail: state }))
+      }
+
+      const cleanup = () => {
+        observer.disconnect()
+        window.clearInterval(poll)
+        window.clearTimeout(timeout)
+        signal.removeEventListener('abort', abort)
+      }
+      const abort = () => {
+        cleanup()
         stopModelResponse(chatWindow)
         reject(new Error('Execution aborted'))
       }
-      
+      const readCompletion = () => {
+        const response = getLastModelMessage(chatWindow)
+        let blocked: string | undefined
+        if (!response || response.index <= previousResponseIndex) blocked = 'no-new-reply'
+        else if (!response.content) blocked = 'reply-empty'
+        else if (getModelStatus(chatWindow).isResponding) blocked = 'composer-responding'
+        else if (isModelRespondingByAvatar(response)) blocked = 'reply-spinner-visible'
+        if (blocked || !response) {
+          recordState(blocked ?? 'no-new-reply')
+          candidate = undefined
+          return
+        }
+        recordState('reply-settling')
+        const now = performance.now()
+        if (candidate?.element !== response.element || candidate.content !== response.content) {
+          candidate = { element: response.element, content: response.content, since: now }
+          return
+        }
+        // A missing button can be a remount during streaming. Require the new reply
+        // to stay unchanged while neither the composer nor the reply indicates activity.
+        if (now - candidate.since < RESPONSE_SETTLE_MS) return
+        cleanup()
+        if (trace) document.dispatchEvent(new Event('gpk:e2e:reply-wait-completed'))
+        resolve(response.content)
+      }
+
+      const sample = () => {
+        try {
+          readCompletion()
+        } catch (error) {
+          cleanup()
+          if (trace) document.dispatchEvent(new Event('gpk:e2e:reply-wait-error'))
+          reject(error)
+        }
+      }
+      // Observe the chat container, so changes still wake the waiter when Gemini
+      // removes or replaces the current composer. The interval checks text settling.
+      const observer = new MutationObserver(sample)
+      const root = chatWindow ?? document.querySelector('chat-window')?.parentElement ?? document.body
+      observer.observe(root, {
+        childList: true, subtree: true, characterData: true, attributes: true,
+        attributeFilter: ['class', 'aria-label', 'style', 'hidden'],
+      })
+      const poll = window.setInterval(sample, RESPONSE_POLL_INTERVAL_MS)
+      const timeout = window.setTimeout(() => {
+        cleanup()
+        reject(new Error('Model response timeout'))
+      }, RESPONSE_TIMEOUT_MS)
       if (signal.aborted) {
-        handleAbort()
+        abort()
         return
       }
-      
-      signal.addEventListener('abort', handleAbort)
-      // Listen for model status changes
-      cleanup = createModelStatusListener((status) => {
-        if (status.isResponding) {
-          // Model starts responding
-          isResponding = true
-        } else if (isResponding && !status.isResponding) {
-          // Model finishes responding
-          cleanup?.()
-          signal.removeEventListener('abort', handleAbort)
-          
-          // Get the last message (model's reply)
-          const output = this.getLatestModelResponse(chatWindow)
-          if (output) {
-            resolve(output)
-          } else {
-            reject(new Error('Failed to get model response'))
-          }
-        }
-      }, chatWindow)
-      
-      // Set timeout (5 minutes)
-      setTimeout(() => {
-        if (isResponding) {
-          cleanup?.()
-          signal.removeEventListener('abort', handleAbort)
-          reject(new Error('Model response timeout'))
-        }
-      }, 5 * 60 * 1000)
+      signal.addEventListener('abort', abort, { once: true })
+      if (trace) document.dispatchEvent(new Event('gpk:e2e:reply-wait-started'))
+      sample()
     })
-  }
-
-  /**
-   * Get the latest model response
-   */
-  private getLatestModelResponse(chatWindow?: Element): string | null {
-    const container = chatWindow || document
-    
-    // Find all model response containers
-    const modelMessages = container.querySelectorAll('model-response')
-    
-    if (modelMessages.length === 0) {
-      return null
-    }
-    
-    // Get the last message
-    const latestMessage = modelMessages[modelMessages.length - 1]
-    
-    // Extract text content
-    const textContent = latestMessage.textContent?.trim() || null
-    
-    return textContent
-  }
-
-
-  /**
-   * Abort execution
-   */
-  abort(runId: string): void {
-    const controller = this.activeExecutions.get(runId)
-    if (controller) {
-      controller.abort()
-    }
   }
 
   /**

@@ -20,8 +20,8 @@ export interface Report {
   checks: Result[]
 }
 export interface Outcome {
-  status: 'blocked' | 'degraded'
-  reason: string
+  status: 'passed' | 'blocked' | 'degraded'
+  reason?: string
   evidence?: unknown
   stop?: boolean
 }

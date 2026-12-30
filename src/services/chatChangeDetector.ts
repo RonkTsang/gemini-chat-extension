@@ -5,6 +5,7 @@
 
 import { ChatChangeEvent, URLChangeEvent } from '@/common/event'
 import { hasChatHistory } from '@/utils/messageUtils'
+import { extractGeminiAccountRoutePrefix } from '@/utils/geminiAccountRoute'
 import { urlMonitor } from './urlMonitor'
 import { eventBus } from '@/utils/eventbus'
 
@@ -66,7 +67,7 @@ class ChatChangeDetector {
     
     if (originalBase !== currentBase || this.originalUrl !== currentUrl) {
       // Save current new chat status
-      const wasFromNewChat = this.isNewChat
+      const wasFromNewChat = this.isNewChat && originalBase === currentBase
       
       const chatChangeEvent: ChatChangeEvent = {
         originalUrl: this.originalUrl,
@@ -112,13 +113,13 @@ class ChatChangeDetector {
 
   /**
    * Check if it is a blank new chat
-   * Condition: URL is "gemini.google.com/app" and current chat history is empty
    */
   private isBlankNewChat() {
-    const url = window.location.href
-    const isAppUrl = url === 'https://gemini.google.com/app' || url === 'http://gemini.google.com/app'
-    
-    return isAppUrl && !hasChatHistory()
+    const { hostname, pathname } = window.location
+    const accountPrefix = extractGeminiAccountRoutePrefix(pathname)
+    return hostname === 'gemini.google.com'
+      && pathname.slice(accountPrefix.length).replace(/\/$/, '') === '/app'
+      && !hasChatHistory()
   }
 
   /**

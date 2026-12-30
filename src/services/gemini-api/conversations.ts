@@ -9,6 +9,7 @@ import type {
 export interface DeleteChatInput {
   /** Gemini's route chat ID, for example `a5cc61b9933a2743`. */
   chat_id: string
+  expectedAccountPrefix?: string
 }
 
 export interface RenameChatInput {
@@ -27,7 +28,10 @@ export async function deleteChat(
 ): Promise<GeminiApiResult<DeleteConversationResponse>> {
   return geminiRpcClient.execute<DeleteConversationResponse>(
     'conversation.delete',
-    { conversationId: toConversationResourceId(input.chat_id) },
+    {
+      conversationId: toConversationResourceId(input.chat_id),
+      ...(input.expectedAccountPrefix !== undefined && { expectedAccountPrefix: input.expectedAccountPrefix }),
+    },
     options,
   )
 }

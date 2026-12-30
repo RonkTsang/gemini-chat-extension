@@ -11,13 +11,14 @@ interface SidebarProps {
 }
 
 interface NavigationButtonProps {
+  section?: NavigationSection
   label: string
   icon: React.ReactNode
   isActive: boolean
   onSelect: React.MouseEventHandler<HTMLElement>
 }
 
-const NavigationButton: React.FC<NavigationButtonProps> = ({ label, icon, isActive, onSelect }) => {
+const NavigationButton: React.FC<NavigationButtonProps> = ({ section, label, icon, isActive, onSelect }) => {
   const itemBg = isActive ? 'gemPrimaryContainer' : 'transparent'
   const itemColor = isActive ? 'gemOnPrimaryContainer' : 'gemOnSurfaceVariant'
   const itemHoverBg = isActive ? 'gemPrimaryContainer' : 'surfaceContainerHover'
@@ -25,6 +26,7 @@ const NavigationButton: React.FC<NavigationButtonProps> = ({ label, icon, isActi
   return (
     <Box
       as="button"
+      data-gpk-settings-section={section}
       aria-current={isActive || undefined}
       display="flex"
       alignItems="center"
@@ -78,6 +80,7 @@ const NavigationGroup: React.FC<NavigationGroupProps> = ({ label, items, activeS
     {items.map(({ id, label, icon: Icon }) => (
       <NavigationButton
         key={id}
+        section={id}
         label={label}
         icon={<Icon size={20} width={20} height={20} />}
         isActive={activeSection === id}

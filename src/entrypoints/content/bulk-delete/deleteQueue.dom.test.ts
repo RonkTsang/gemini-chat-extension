@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ACTION_MENU_TRIGGER_SELECTOR,
-  CONVERSATION_LINK_SELECTOR,
   CONVERSATION_ROW_SELECTOR,
   findActionMenuButton,
   findConversationRowByKey,
@@ -48,7 +47,6 @@ describe('bulk delete queue DOM resolvers', () => {
     expect(ACTION_MENU_TRIGGER_SELECTOR).toBe(
       'gem-icon-button[data-test-id="actions-menu-button"][aria-haspopup="menu"]',
     )
-    expect(CONVERSATION_LINK_SELECTOR).toBe(':scope > a[href^="/app/"]')
   })
 
   it('resolves a normal relative conversation href', () => {
@@ -57,6 +55,16 @@ describe('bulk delete queue DOM resolvers', () => {
     expect(findConversationRowByKey('/app/target')).toBe(
       document.querySelector('gem-nav-list-item'),
     )
+  })
+
+  it('resolves a numbered account row and rejects the same chat ID from another account', () => {
+    const key = '/u/1/app/target'
+    document.body.innerHTML = conversationRow(key, actionTrigger(), ['/u/1/app/target'])
+    const row = document.querySelector('gem-nav-list-item')
+    expect(findConversationRowByKey(key)).toBe(row)
+
+    row?.querySelector('a')?.setAttribute('href', '/app/target')
+    expect(findConversationRowByKey(key)).toBeNull()
   })
 
   it('rejects a stale dataset key when its native link now targets another conversation', () => {

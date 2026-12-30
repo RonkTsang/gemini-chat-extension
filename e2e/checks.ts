@@ -74,6 +74,26 @@ export function sidebarSteps(page: Page, fixture: boolean): Record<'settings' | 
     ['bulk.checkboxes', () => checkbox.filter({ visible: true }).first().waitFor()],
   ]
   if (fixture) selection.push(['bulk.multi-select', () => checkFixtureSelection(page)])
+  else selection.push(['bulk.toggle-checkbox', async () => {
+    const first = checkbox.filter({ visible: true }).first()
+    const key = await first.getAttribute('data-gpk-conversation-key')
+    const home = new URL(page.url())
+    const accountPrefix = home.pathname.match(/^\/u\/\d+(?=\/|$)/)?.[0] ?? ''
+    const route = key?.match(/^(\/u\/\d+)?\/app\/[a-zA-Z0-9_-]{8,}$/)
+    assert.ok(route)
+    assert.equal(route[1] ?? '', accountPrefix)
+    assert.ok(await first.evaluate((input, expectedPath) => {
+      const row = input.closest('gem-nav-list-item[data-test-id="conversation"]')
+      return Array.from(row?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []).some(link =>
+        link.origin === location.origin && link.pathname === expectedPath)
+    }, key))
+    const submit = page.locator('[data-gpk-bulk-delete-submit]')
+    await submit.and(page.locator(':disabled')).waitFor()
+    await first.check()
+    await submit.and(page.locator(':enabled')).waitFor()
+    await first.uncheck()
+    await submit.and(page.locator(':disabled')).waitFor()
+  }])
   selection.push(['bulk.exit', async () => {
     await bulk.click()
     await bulk.and(page.locator('[aria-pressed="false"]')).waitFor()

@@ -160,6 +160,7 @@ describe('delete queue confirmation dialog', () => {
 describe('RPC-first delete queue', () => {
   afterEach(() => {
     document.body.replaceChildren()
+    window.history.replaceState({}, '', '/app')
     vi.restoreAllMocks()
   })
 
@@ -179,6 +180,20 @@ describe('RPC-first delete queue', () => {
     expect(staleRow.isConnected).toBe(true)
     expect(deleteChat.mock.calls.map(([input]) => input.chat_id)).toEqual(['second', 'first'])
     expect(onDeleted).toHaveBeenCalledTimes(2)
+  })
+
+  it('binds the RPC to the selected account and stops if the route changes between items', async () => {
+    window.history.replaceState({}, '', '/u/1/app')
+    const targets = [firstTarget, secondTarget].map(target => ({ ...target, key: '/u/1' + target.key }))
+    const onDeleted = () => window.history.replaceState({}, '', '/app')
+
+    await expect(deleteConversations(targets, undefined, { onDeleted })).resolves.toMatchObject({
+      status: 'failed',
+      succeeded: 1,
+    })
+    expect(deleteChat).toHaveBeenCalledExactlyOnceWith(
+      { chat_id: 'first', expectedAccountPrefix: '/u/1' }, { signal: undefined },
+    )
   })
 
   it.each(['response_parse_error', 'runtime_unavailable', 'http_error'] as const)(
@@ -225,7 +240,9 @@ describe('RPC-first delete queue', () => {
     await expect(deleteConversations([firstTarget, secondTarget], controller.signal, { onFailed }))
       .resolves.toEqual({ status: 'cancelled', succeeded: 0 })
 
-    expect(deleteChat).toHaveBeenCalledExactlyOnceWith({ chat_id: 'first' }, { signal: controller.signal })
+    expect(deleteChat).toHaveBeenCalledExactlyOnceWith(
+      { chat_id: 'first', expectedAccountPrefix: '' }, { signal: controller.signal },
+    )
     expect(onFailed).not.toHaveBeenCalled()
   })
 })

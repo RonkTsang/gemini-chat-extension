@@ -1,4 +1,6 @@
 import { t } from '@/utils/i18n'
+import { extractGeminiAccountRoutePrefix } from '@/utils/geminiAccountRoute'
+import { parseConversationHref } from './conversation-route'
 
 const CHAT_SECTION_SELECTORS = [
   'expandable-section[data-test-id="chats-expandable-section"]',
@@ -26,18 +28,16 @@ const PROGRESS_OVERLAY_SELECTOR = '[data-gpk-bulk-delete-progress-overlay]'
 export const STICKY_ACTION_BAR_ATTR = 'data-gpk-bulk-delete-sticky-action-bar'
 const RECENT_LIMIT_OPTIONS = [10, 20, 30, 50] as const
 
-const CHAT_LINK_SELECTORS = [
-  'conversations-list a[href^="/app/"]',
-  'conversations-list a[href*="gemini.google.com/app/"]',
-  'chat-history a[href^="/app/"]',
-  'chat-history a[href*="gemini.google.com/app/"]',
-  '.chat-history a[href^="/app/"]',
-  '.chat-history-scroll-container a[href^="/app/"]',
-  'bard-sidenav-content a[href^="/app/"]',
-  'side-navigation-v2 a[href^="/app/"]',
-  'side-navigation-content a[href^="/app/"]',
-  'gem-nav-list-item[data-test-id="conversation"] a[href^="/app/"]',
-]
+const CHAT_LINK_SELECTOR = [
+  'conversations-list',
+  'chat-history',
+  '.chat-history',
+  '.chat-history-scroll-container',
+  'bard-sidenav-content',
+  'side-navigation-v2',
+  'side-navigation-content',
+  'gem-nav-list-item[data-test-id="conversation"]',
+].map(scope => `${scope} a[href]`).join(', ')
 
 const CHAT_HISTORY_CONTAINER_SELECTORS = [
   'conversations-list',
@@ -56,7 +56,6 @@ const LOADING_HISTORY_CONTAINER_SELECTOR = '.loading-history-spinner-container.i
 const LOADING_HISTORY_SPINNER_SELECTOR = '[data-test-id="loading-history-spinner"]'
 
 const LOAD_FAILED_PATTERN = /couldn['’]?t load recent chats|try reloading this page/i
-const EXCLUDED_APP_PATHS = new Set(['activity', 'apikey', 'extensions', 'gems', 'help', 'settings', 'signin', 'tasks'])
 
 export interface ChatRow {
   key: string
@@ -417,24 +416,13 @@ export function shouldIgnoreBulkDeleteMutations(mutations: MutationRecord[]): bo
   return mutations.length > 0 && mutations.every(isBulkDeleteOwnedMutation)
 }
 
-function parseConversationHref(href: string | null): Pick<ChatRow, 'key' | 'chatId'> | null {
-  if (!href) {
+function parseCurrentAccountChatLink(link: HTMLAnchorElement): Pick<ChatRow, 'key' | 'chatId'> | null {
+  const route = parseConversationHref(link.getAttribute('href'))
+  if (!route || route.chatId.length < 8
+    || route.accountPrefix !== extractGeminiAccountRoutePrefix(window.location.pathname)) {
     return null
   }
-
-  try {
-    const url = new URL(href, window.location.origin)
-    if (url.origin === 'null' || url.origin !== window.location.origin) {
-      return null
-    }
-    const chatId = /^\/app\/([a-zA-Z0-9_-]{8,})$/.exec(url.pathname)?.[1]
-    if (!chatId || EXCLUDED_APP_PATHS.has(chatId.toLowerCase())) {
-      return null
-    }
-    return { key: url.pathname, chatId }
-  } catch {
-    return null
-  }
+  return { key: route.key, chatId: route.chatId }
 }
 
 function findRowForLink(link: HTMLAnchorElement): HTMLElement {
@@ -450,7 +438,7 @@ function findRowForLink(link: HTMLAnchorElement): HTMLElement {
       break
     }
     const links = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]'))
-      .filter(item => parseConversationHref(item.getAttribute('href')))
+      .filter(parseCurrentAccountChatLink)
     if (links.length === 1) {
       candidate = element
     }
@@ -465,13 +453,13 @@ function collectChatRows(root: ParentNode): ChatRow[] {
   const rows: ChatRow[] = []
   const seen = new Set<string>()
 
-  const links = CHAT_LINK_SELECTORS.flatMap((selector) => Array.from(root.querySelectorAll<HTMLAnchorElement>(selector)))
+  const links = root.querySelectorAll<HTMLAnchorElement>(CHAT_LINK_SELECTOR)
   links.forEach((link) => {
     if (link.closest(`[${MENU_ATTR}], [${ENTRY_SPACER_ATTR}]`)) {
       return
     }
 
-    const conversation = parseConversationHref(link.getAttribute('href'))
+    const conversation = parseCurrentAccountChatLink(link)
     if (!conversation || seen.has(conversation.key)) {
       return
     }
@@ -561,7 +549,7 @@ export function isPinnedChatRow(row: Element): boolean {
     return true
   }
 
-  const link = row.querySelector<HTMLAnchorElement>('a[href^="/app/"]')
+  const link = Array.from(row.querySelectorAll<HTMLAnchorElement>('a[href]')).find(parseCurrentAccountChatLink)
   const jslog = link?.getAttribute('jslog') ?? ''
   return /BardVeMetadataKey:.*\["c_[^"]+",null,1,/i.test(jslog.replace(/&quot;/g, '"'))
 }
@@ -582,7 +570,7 @@ function scoreScroller(element: HTMLElement): number {
   }
 
   const chatLinkCount = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]'))
-    .filter(link => parseConversationHref(link.getAttribute('href'))).length
+    .filter(parseCurrentAccountChatLink).length
   const containsConversationList = Boolean(element.querySelector('conversations-list, [data-test-id="conversations-list"]'))
   const inSidenav = Boolean(element.closest('bard-sidenav-content, side-navigation-v2, side-navigation-content, [role="navigation"]'))
   const inMainContent = Boolean(element.closest('chat-window, .main-content')) && !containsConversationList

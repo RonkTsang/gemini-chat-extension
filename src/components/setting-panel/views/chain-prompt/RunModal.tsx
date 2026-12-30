@@ -27,7 +27,7 @@ import { useChainPromptStore, startRun, updateStepStatus, completeRun } from '@/
 import { toaster } from '@/components/ui/toaster'
 import { t } from '@/utils/i18n'
 import { createNewChatForChainPrompt } from '@/utils/chatActions'
-import { hasChatHistory, getChatSummary, getDefaultChatWindow } from '@/utils/messageUtils'
+import { hasChatHistory, getChatSummary } from '@/utils/messageUtils'
 import { ConfirmNewChatDialog } from './ConfirmNewChatDialog'
 import { useEventEmitter } from '@/hooks/useEventBus'
 
@@ -43,7 +43,6 @@ export function RunModal({ prompt, open, onClose, onEdit }: RunModalProps) {
   const [isExecuting, setIsExecuting] = useState(false)
   const [showConfirmDialog, setShowConfirmDialog] = useState(false)
   const [chatMessageCount, setChatMessageCount] = useState(0)
-  const running = useChainPromptStore(state => state.running)
   const { emit } = useEventEmitter()
 
   // Initialize variable default values
@@ -155,11 +154,7 @@ export function RunModal({ prompt, open, onClose, onEdit }: RunModalProps) {
     }
 
     try {
-      // Get chat window and abort signal
-      const chatWindow = getDefaultChatWindow() || undefined
-      const abortSignal = running.abortController?.signal
-
-      await executionCoordinator.executeChainPrompt(
+      const result = await executionCoordinator.executeChainPrompt(
         prompt,
         variableValues,
         {
@@ -173,7 +168,7 @@ export function RunModal({ prompt, open, onClose, onEdit }: RunModalProps) {
       // Execution complete, update status
       const { running: currentRunning } = useChainPromptStore.getState()
       if (currentRunning.status === 'running') {
-        completeRun({ status: 'succeeded', steps: [], startedAt: new Date().toISOString() })
+        completeRun(result)
       }
 
       // Show completion notification
@@ -356,6 +351,7 @@ export function RunModal({ prompt, open, onClose, onEdit }: RunModalProps) {
                 </Button>
               </Dialog.ActionTrigger>
               <Button
+                data-gpk-testid="chain-prompt-execute"
                 onClick={handleExecute}
                 disabled={isExecuting || previewSteps.some(p => p.error)}
                 loading={isExecuting}
