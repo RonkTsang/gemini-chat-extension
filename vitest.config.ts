@@ -1,10 +1,16 @@
 import { defineConfig } from 'vitest/config';
 import path from 'path';
 
+const disableNodeWebStorage = '--no-experimental-webstorage';
+
 export default defineConfig({
   test: {
     globals: true,
     environment: 'happy-dom',
+    // Vitest keeps existing globals, so Node's Web Storage can mask Happy DOM's storage.
+    execArgv: process.allowedNodeEnvironmentFlags.has(disableNodeWebStorage)
+      ? [disableNodeWebStorage]
+      : [],
     setupFiles: [],
     coverage: {
       provider: 'v8',
