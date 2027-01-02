@@ -125,6 +125,7 @@ interface Options {
   outlineFile: string
   pendingFile: string
   recheck: (url: string) => Promise<void>
+  navigate: (url: string) => Promise<void>
   suite: Suite
   disabled: boolean
   resume: boolean
@@ -136,6 +137,7 @@ export async function verifyDeletedConversation(
   target: string,
   protectedPath: string,
   recheck: (url: string) => Promise<void>,
+  navigate: Options['navigate'],
 ) {
   const expectedHome = new URL(home)
   const sameHome = (url: URL) => url.origin === expectedHome.origin
@@ -146,13 +148,11 @@ export async function verifyDeletedConversation(
     await row(protectedPath).waitFor({ state: 'attached' })
     assert.equal(await row(target).count(), 0)
   }
-  const response = await page.goto(home, { waitUntil: 'domcontentloaded' })
-  assert.ok(response?.ok())
+  await navigate(home)
   await page.waitForURL(sameHome)
   await verifySidebar()
 
-  const old = await page.goto(new URL(target, home).href, { waitUntil: 'domcontentloaded' })
-  assert.ok(old?.ok())
+  await navigate(new URL(target, home).href)
   const unavailable = page.getByText(/couldn[’']t load this chat\. it doesn[’']t exist or was deleted\./i)
     .filter({ visible: true }).first()
   const routeResult = await Promise.any([
@@ -166,7 +166,7 @@ export async function verifyDeletedConversation(
 }
 
 export async function runChainDelete({
-  page, home, alias, outlineFile, pendingFile, recheck, suite, disabled, resume,
+  page, home, alias, outlineFile, pendingFile, recheck, navigate, suite, disabled, resume,
 }: Options): Promise<void> {
   const homeUrl = new URL(home)
   const homePath = homeUrl.pathname.replace(/\/$/, '')
@@ -348,8 +348,7 @@ export async function runChainDelete({
       assert.notEqual(ledger.target, protectedPath)
       id = ledger.id
       target = ledger.target
-      const response = await page.goto(new URL(target, home).href, { waitUntil: 'domcontentloaded' })
-      assert.ok(response?.ok())
+      await navigate(new URL(target, home).href)
       await row(target).waitFor({ state: 'attached' })
       await verifyTarget()
     }]
@@ -378,7 +377,7 @@ export async function runChainDelete({
     }
 
     await suite('chain-delete.verify', [['delete.refresh', async () => {
-      const evidence = await verifyDeletedConversation(page, home, target, protectedPath, recheck)
+      const evidence = await verifyDeletedConversation(page, home, target, protectedPath, recheck, navigate)
       verified = true
       return { status: 'passed', evidence }
     }]], submitted ? undefined : 'delete-not-submitted')

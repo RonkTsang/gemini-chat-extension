@@ -1,0 +1,3 @@
+interface:
+  display_name: "Gemini Power Kit E2E"
+  short_description: "设计和运行 Gemini Power Kit 离线与真机用例，核查报告和截图"
